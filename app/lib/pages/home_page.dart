@@ -6,7 +6,7 @@ import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
-import 'package:localsend_app/pages/tabs/receive_tab.dart';
+import 'package:localsend_app/pages/tabs/conversations_tab.dart'; // 新增
 import 'package:localsend_app/pages/tabs/send_tab.dart';
 import 'package:localsend_app/pages/tabs/settings_tab.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -15,10 +15,9 @@ import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 enum HomeTab {
-  receive(Icons.wifi),
-  send(Icons.send),
-  settings(Icons.settings)
-  ;
+  chats(Icons.chat_bubble_outline), // 新增：会话
+  devices(Icons.people_outline),    // 原 send 改为：联系人/设备
+  settings(Icons.settings_outlined);
 
   const HomeTab(this.icon);
 
@@ -26,12 +25,12 @@ enum HomeTab {
 
   String get label {
     switch (this) {
-      case HomeTab.receive:
-        return t.receiveTab.title;
-      case HomeTab.send:
-        return t.sendTab.title;
+      case HomeTab.chats:
+        return '会话';
+      case HomeTab.devices:
+        return '联系人';
       case HomeTab.settings:
-        return t.settingsTab.title;
+        return '设置';
     }
   }
 }
@@ -101,7 +100,7 @@ class _HomePageState extends State<HomePage> with Refena {
                 ),
               );
         }
-        vm.changeTab(HomeTab.send);
+        vm.changeTab(HomeTab.devices); // 拖拽文件后跳转到联系人页
       },
       child: ResponsiveBuilder(
         builder: (sizingInformation) {
@@ -119,7 +118,7 @@ class _HomePageState extends State<HomePage> with Refena {
                             children: [
                               SizedBox(height: 20),
                               Text(
-                                'LocalSend',
+                                'LAN Chat', // 修改了桌面端顶部文字
                                 style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
                                 textAlign: TextAlign.center,
                               ),
@@ -143,9 +142,9 @@ class _HomePageState extends State<HomePage> with Refena {
                           controller: vm.controller,
                           physics: const NeverScrollableScrollPhysics(),
                           children: const [
-                            ReceiveTab(),
-                            SendTab(),
-                            SettingsTab(),
+                            ConversationsTab(), // 第一页：会话
+                            SendTab(),          // 第二页：联系人（复用原发送页）
+                            SettingsTab(),      // 第三页：设置
                           ],
                         ),
                         if (_dragAndDropIndicator)
