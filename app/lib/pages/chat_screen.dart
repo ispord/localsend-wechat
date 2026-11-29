@@ -1,19 +1,6 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
-
-class ChatMessage {
-  final String text;
-  final bool isMe;
-  final DateTime timestamp;
-
-  ChatMessage({
-    required this.text,
-    required this.isMe,
-    DateTime? timestamp,
-  }) : timestamp = timestamp ?? DateTime.now();
-}
+import 'package:localsend_app/provider/chat_provider.dart';
+import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatScreen extends StatefulWidget {
   final String deviceName;
@@ -25,73 +12,23 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with Refena {
   final TextEditingController _controller = TextEditingController();
-  final List<ChatMessage> _messages = [];
   final ScrollController _scrollController = ScrollController();
-  
-  ServerSocket? _serverSocket;
-  StreamSubscription? _serverSubscription;
 
-  @override
-  void initState() {
-    super.initState();
-    _startListening();
-  }
-
-  @override
-  void dispose() {
-    _serverSubscription?.cancel();
-    _serverSocket?.close();
-    _controller.dispose();
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  void _startListening() async {
-    try {
-      _serverSocket = await ServerSocket.bind(InternetAddress.anyIPv4, 8080);
-      debugPrint("监听端口 8080 启动成功");
-      
-      _serverSubscription = _serverSocket!.listen((Socket client) {
-        client.listen(
-          (data) {
-            final text = utf8.decode(data);
-            setState(() {
-              _messages.add(ChatMessage(text: text, isMe: false));
-            });
-            _scrollToBottom();
-          },
-          onDone: () => client.destroy(),
-          onError: (e) => debugPrint("Socket 错误: $e"),
-        );
-      });
-    } catch (e) {
-      debugPrint("端口绑定失败: $e");
-    }
-  }
-
-  // 发送文字的核心逻辑
   void _sendMessage() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
 
-    setState(() {
-      _messages.add(ChatMessage(text: text, isMe: true));
-    });
     _controller.clear();
     _scrollToBottom();
 
     try {
-      final socket = await Socket.connect(widget.deviceIp, 8080, timeout: const Duration(seconds: 3));
-      socket.write(text);
-      await socket.flush();
-      socket.destroy();
+      await ref.notifier(chatProvider).sendMessage(widget.deviceIp, text);
     } catch (e) {
-      debugPrint("发送失败: $e");
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('发送失败，对方可能没有打开聊天界面或不在线')),
+          const SnackBar(content: Text('发送失败，对方可能不在线')),
         );
       }
     }
@@ -111,6 +48,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 只过滤出与当前设备相关的消息
+    final allMessages = context.watch(chatProvider).messages;
+    final currentMessages = allMessages.where((m) {
+      return m.senderIp == widget.deviceIp || (m.isMe && m.senderIp == widget.deviceIp);
+    }).toList();
+
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.deviceName),
@@ -122,9 +65,9 @@ class _ChatScreenState extends State<ChatScreen> {
             child: ListView.builder(
               controller: _scrollController,
               padding: const EdgeInsets.all(16),
-              itemCount: _messages.length,
+              itemCount: currentMessages.length,
               itemBuilder: (context, index) {
-                final msg = _messages[index];
+                final msg = currentMessages[index];
                 return Align(
                   alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
@@ -146,7 +89,6 @@ class _ChatScreenState extends State<ChatScreen> {
               },
             ),
           ),
-          // 修复底部导航键遮挡
           SafeArea(
             top: false,
             child: Container(
