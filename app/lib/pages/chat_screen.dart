@@ -37,7 +37,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   void _pickAndSendFile() async {
-    // 直接调起系统的文件选择器
+    // 兼容写法：使用 FilePicker.platform.pickFiles
+    // 注意：如果仍然报错 platform 不存在，改为 plugin.FilePicker.platform.pickFiles 
     final result = await plugin.FilePicker.platform.pickFiles(allowMultiple: false);
     if (result == null || result.files.isEmpty) return;
 
@@ -45,7 +46,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     if (file.name.isEmpty) return;
 
     try {
-      // 发送文件名称（模拟微信发送文件消息）
       await ref.notifier(chatProvider).sendFile(widget.deviceIp, file.name);
     } catch (e) {
       if (mounted) {
