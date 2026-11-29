@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/material.dart'; // 增加这行
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatMessage {
