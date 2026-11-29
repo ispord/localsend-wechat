@@ -519,7 +519,7 @@ class ReceiveController {
     // ignore: unawaited_futures, discarded_futures
     server.ref.redux(selectedSendingFilesProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsAction(args)).then((filesAdded) {
       if (filesAdded) {
-        server.ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.devices);
+        server.ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.devices));
       }
     });
   }
