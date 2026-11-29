@@ -4,6 +4,7 @@ import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
@@ -41,7 +42,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
   // 调用原版的文件选择器并发送
   void _pickAndSendFile() async {
-    // 找一下当前 IP 对应的设备对象
     final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
     final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
 
@@ -52,10 +52,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
       return;
     }
 
-    // 原版的选项
     final options = FilePickerOption.getOptionsForPlatform();
     
-    // 弹出选择菜单
     showModalBottomSheet(
       context: context,
       builder: (context) {
@@ -79,13 +77,19 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
   Future<void> _executePick(FilePickerOption option, dynamic targetDevice) async {
     try {
-      // 直接调用原版的选文件逻辑，选中后利用原版 sendProvider 发送
-      final files = await pickFiles(option: option, context: context);
-      if (files.isEmpty) return;
+      // 1. 调用原版的底层文件选择器（这对应原版中的 pickFilesAsync）
+      final picker = FilePicker(); 
+      // 这里借用原版底层的 pick 方法
+      final result = await picker.pickFiles(option: option, context: context);
+      
+      if (result.isEmpty) return;
 
-      final crossFiles = files.map((f) => CrossFile.fromXFile(f)).toList();
+      // 2. 转换为 CrossFile (利用原版自带的转换器)
+      final List<CrossFile> crossFiles = await Future.wait(
+        result.map((xfile) => CrossFileConverters.convertXFile(xfile))
+      );
 
-      // 调用原版底层引擎发送
+      // 3. 调用原版发送引擎
       await ref.notifier(sendProvider).startSession(
         target: targetDevice,
         files: crossFiles,
@@ -166,7 +170,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
               ),
               child: Row(
                 children: [
-                  // 新增：加号按钮
                   IconButton(
                     icon: const Icon(Icons.add_circle_outline, color: Colors.grey),
                     iconSize: 28,
