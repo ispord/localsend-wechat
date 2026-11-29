@@ -35,7 +35,6 @@ class SendTab extends StatelessWidget {
             child: DeviceListTile(
               device: device,
               isFavorite: false,
-              // 关键修改：点击时弹窗
               onTap: () {
                 _showActionSheet(context, device);
               },
@@ -57,7 +56,7 @@ class SendTab extends StatelessWidget {
                 leading: const Icon(Icons.chat),
                 title: const Text('发送文字消息'),
                 onTap: () {
-                  Navigator.pop(bc); // 关闭弹窗
+                  Navigator.pop(bc);
                   Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -71,13 +70,12 @@ class SendTab extends StatelessWidget {
               ),
               ListTile(
                 leading: const Icon(Icons.file_copy),
-                title: const Text('发送文件/图片'),
+                title: const Text('发送文件/图片 (开发中)'),
                 onTap: () {
                   Navigator.pop(bc);
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('此功能正在对接原版底层...')),
                   );
-                  // 这里后续接原版的选文件逻辑
                 },
               ),
             ],
