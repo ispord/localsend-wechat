@@ -6,7 +6,7 @@ import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
-import 'package:localsend_app/pages/tabs/conversations_tab.dart'; // 新增
+import 'package:localsend_app/pages/tabs/conversations_tab.dart';
 import 'package:localsend_app/pages/tabs/send_tab.dart';
 import 'package:localsend_app/pages/tabs/settings_tab.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -15,8 +15,8 @@ import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 enum HomeTab {
-  chats(Icons.chat_bubble_outline), // 新增：会话
-  devices(Icons.people_outline),    // 原 send 改为：联系人/设备
+  chats(Icons.chat_bubble_outline),
+  devices(Icons.people_outline),
   settings(Icons.settings_outlined);
 
   const HomeTab(this.icon);
@@ -141,7 +141,7 @@ class _HomePageState extends State<HomePage> with Refena {
                         PageView(
                           controller: vm.controller,
                           physics: const NeverScrollableScrollPhysics(),
-                          children: [
+                          children: const [
                             ConversationsTab(), // 第一页：会话
                             SendTab(),          // 第二页：联系人（复用原发送页）
                             SettingsTab(),      // 第三页：设置
