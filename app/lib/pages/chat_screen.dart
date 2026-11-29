@@ -1,11 +1,12 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
-import 'package:localsend_app/util/native/file_picker.dart';
+import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -40,7 +41,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     }
   }
 
-  // 调用原版的文件选择器并发送
   void _pickAndSendFile() async {
     final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
     final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
@@ -52,50 +52,36 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
       return;
     }
 
-    final options = FilePickerOption.getOptionsForPlatform();
-    
-    showModalBottomSheet(
-      context: context,
-      builder: (context) {
-        return SafeArea(
-          child: Wrap(
-            children: options.map((option) {
-              return ListTile(
-                leading: Icon(option.icon),
-                title: Text(option.label),
-                onTap: () async {
-                  Navigator.pop(context); // 关闭底部菜单
-                  await _executePick(option, targetDevice);
-                },
-              );
-            }).toList(),
-          ),
-        );
-      },
-    );
-  }
+    // 直接唤起系统原生文件选择器
+    final result = await plugin.FilePicker.platform.pickFiles(allowMultiple: true);
 
-  Future<void> _executePick(FilePickerOption option, dynamic targetDevice) async {
+    if (result == null || result.files.isEmpty) return;
+
+    // 转换为原版所需的 CrossFile
+    final List<CrossFile> crossFiles = [];
+    for (var file in result.files) {
+      if (file.path != null) {
+        final f = File(file.path!);
+        final stat = await f.stat();
+        crossFiles.add(CrossFile(
+          path: file.path!,
+          name: file.name,
+          size: stat.size,
+          fileType: FileType.fromMime(file.extension ?? ''),
+          lastModified: stat.modified,
+        ));
+      }
+    }
+
+    if (crossFiles.isEmpty) return;
+
     try {
-      // 1. 调用原版的底层文件选择器（这对应原版中的 pickFilesAsync）
-      final picker = FilePicker(); 
-      // 这里借用原版底层的 pick 方法
-      final result = await picker.pickFiles(option: option, context: context);
-      
-      if (result.isEmpty) return;
-
-      // 2. 转换为 CrossFile (利用原版自带的转换器)
-      final List<CrossFile> crossFiles = await Future.wait(
-        result.map((xfile) => CrossFileConverters.convertXFile(xfile))
-      );
-
-      // 3. 调用原版发送引擎
+      // 调用原版底层引擎极速发送
       await ref.notifier(sendProvider).startSession(
         target: targetDevice,
         files: crossFiles,
         background: false,
       );
-      
     } catch (e) {
       debugPrint("文件发送失败: $e");
       if (mounted) {
