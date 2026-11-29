@@ -1,5 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
+import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
+import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -34,6 +39,69 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     }
   }
 
+  // 调用原版的文件选择器并发送
+  void _pickAndSendFile() async {
+    // 找一下当前 IP 对应的设备对象
+    final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
+    final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
+
+    if (targetDevice == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('设备已离线，无法发送文件')),
+      );
+      return;
+    }
+
+    // 原版的选项
+    final options = FilePickerOption.getOptionsForPlatform();
+    
+    // 弹出选择菜单
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Wrap(
+            children: options.map((option) {
+              return ListTile(
+                leading: Icon(option.icon),
+                title: Text(option.label),
+                onTap: () async {
+                  Navigator.pop(context); // 关闭底部菜单
+                  await _executePick(option, targetDevice);
+                },
+              );
+            }).toList(),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _executePick(FilePickerOption option, dynamic targetDevice) async {
+    try {
+      // 直接调用原版的选文件逻辑，选中后利用原版 sendProvider 发送
+      final files = await pickFiles(option: option, context: context);
+      if (files.isEmpty) return;
+
+      final crossFiles = files.map((f) => CrossFile.fromXFile(f)).toList();
+
+      // 调用原版底层引擎发送
+      await ref.notifier(sendProvider).startSession(
+        target: targetDevice,
+        files: crossFiles,
+        background: false,
+      );
+      
+    } catch (e) {
+      debugPrint("文件发送失败: $e");
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('文件发送失败: $e')),
+        );
+      }
+    }
+  }
+
   void _scrollToBottom() {
     Future.delayed(const Duration(milliseconds: 100), () {
       if (_scrollController.hasClients) {
@@ -48,7 +116,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
   @override
   Widget build(BuildContext context) {
-    // 只过滤出与当前设备相关的消息
     final allMessages = context.watch(chatProvider).messages;
     final currentMessages = allMessages.where((m) {
       return m.senderIp == widget.deviceIp || (m.isMe && m.senderIp == widget.deviceIp);
@@ -92,13 +159,19 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
           SafeArea(
             top: false,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
               decoration: BoxDecoration(
                 color: Theme.of(context).cardColor,
                 border: Border(top: BorderSide(color: Colors.grey.shade300)),
               ),
               child: Row(
                 children: [
+                  // 新增：加号按钮
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline, color: Colors.grey),
+                    iconSize: 28,
+                    onPressed: _pickAndSendFile,
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _controller,
