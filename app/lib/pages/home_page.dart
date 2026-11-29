@@ -141,7 +141,7 @@ class _HomePageState extends State<HomePage> with Refena {
                         PageView(
                           controller: vm.controller,
                           physics: const NeverScrollableScrollPhysics(),
-                          children: const [
+                          children: [
                             ConversationsTab(), // 第一页：会话
                             SendTab(),          // 第二页：联系人（复用原发送页）
                             SettingsTab(),      // 第三页：设置
