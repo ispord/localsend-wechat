@@ -265,7 +265,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
         for (final string in pendingStrings) {
           ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: string));
         }
-        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.devices);
+        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.devices));
       });
 
       await setupMethodCallHandler();
@@ -372,7 +372,7 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
           ),
         );
 
-    ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.devices);
+    ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.devices));
   }
 }
 
