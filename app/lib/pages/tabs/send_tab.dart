@@ -42,7 +42,7 @@ class SendTab extends StatelessWidget {
                     builder: (context) => ChatScreen(
                       // 加了 ?? '未知设备' 兜底，彻底解决 String? 报错
                       deviceName: device.alias ?? '未知设备',
-                      deviceIp: device.ip,
+                      deviceIp: device.ip ?? '',
                     ),
                   ),
                 );
