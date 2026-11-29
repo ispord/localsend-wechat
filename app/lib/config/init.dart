@@ -387,7 +387,7 @@ class _HandleAppStartArgumentsAction extends AsyncGlobalAction {
   Future<void> reduce() async {
     final filesAdded = await ref.redux(selectedSendingFilesProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsAction(args));
     if (filesAdded) {
-      ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.devices);
+        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.devices));
     }
   }
 }
