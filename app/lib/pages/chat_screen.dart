@@ -1,7 +1,11 @@
 import 'dart:async';
-import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
+import 'package:localsend_app/pages/chat_screen.dart'; // 如果你改名了，去掉这行
 import 'package:localsend_app/provider/chat_provider.dart';
+import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
+import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/util/native/cross_file_converters.dart';
+import 'package:localsend_app/util/native/file_picker.dart'; // 使用原版自带的文件选择器
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -37,20 +41,36 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   void _pickAndSendFile() async {
-    // 兼容写法：使用 FilePicker.platform.pickFiles
-    // 注意：如果仍然报错 platform 不存在，改为 plugin.FilePicker.platform.pickFiles 
-    final result = await plugin.FilePicker.platform.pickFiles(allowMultiple: false);
-    if (result == null || result.files.isEmpty) return;
-
-    final file = result.files.first;
-    if (file.name.isEmpty) return;
+    // 使用原版的底层选择器
+    final options = FilePickerOption.getOptionsForPlatform();
+    
+    if (options.isEmpty) return;
+    // 取第一个选项（通常是文件）
+    final option = options.first;
 
     try {
-      await ref.notifier(chatProvider).sendFile(widget.deviceIp, file.name);
+      // 调用原版选择器
+      final xFiles = await pickFilesFromSystem(option, context);
+      if (xFiles.isEmpty) return;
+
+      final crossFiles = await Future.wait(xFiles.map((f) => CrossFileConverters.convertXFile(f)));
+      
+      // 调用原版极速发送
+      final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
+      final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
+      
+      if (targetDevice != null) {
+        await ref.notifier(sendProvider).startSession(
+          target: targetDevice,
+          files: crossFiles,
+          background: false,
+        );
+      }
     } catch (e) {
+      debugPrint("发送失败: $e");
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('发送失败，对方可能不在线')),
+          SnackBar(content: Text('发送失败: $e')),
         );
       }
     }
