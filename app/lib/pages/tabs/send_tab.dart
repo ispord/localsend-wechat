@@ -5,13 +5,13 @@ import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_app/widget/list_tile/device_list_tile.dart';
 import 'package:localsend_app/widget/list_tile/device_placeholder_list_tile.dart';
 import 'package:refena_flutter/refena_flutter.dart';
+import 'package:localsend_isolates/model/device.dart';
 
 class SendTab extends StatelessWidget {
   const SendTab({super.key});
 
   @override
   Widget build(BuildContext context) {
-    // 直接监听原版的设备发现 Provider
     final devicesMap = context.watch(nearbyDevicesProvider.select((s) => s.devices));
     final devices = devicesMap.values.toList();
 
@@ -35,22 +35,55 @@ class SendTab extends StatelessWidget {
             child: DeviceListTile(
               device: device,
               isFavorite: false,
-              onTap: () async {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => ChatScreen(
-                      // 加了 ?? '未知设备' 兜底，彻底解决 String? 报错
-                      deviceName: device.alias ?? '未知设备',
-                      deviceIp: device.ip ?? '',
-                    ),
-                  ),
-                );
+              // 关键修改：点击时弹窗
+              onTap: () {
+                _showActionSheet(context, device);
               },
             ),
           );
         }),
       ],
+    );
+  }
+
+  void _showActionSheet(BuildContext context, Device device) {
+    showModalBottomSheet(
+      context: context,
+      builder: (BuildContext bc) {
+        return SafeArea(
+          child: Wrap(
+            children: <Widget>[
+              ListTile(
+                leading: const Icon(Icons.chat),
+                title: const Text('发送文字消息'),
+                onTap: () {
+                  Navigator.pop(bc); // 关闭弹窗
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => ChatScreen(
+                        deviceName: device.alias ?? '未知设备',
+                        deviceIp: device.ip ?? '',
+                      ),
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_copy),
+                title: const Text('发送文件/图片'),
+                onTap: () {
+                  Navigator.pop(bc);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('此功能正在对接原版底层...')),
+                  );
+                  // 这里后续接原版的选文件逻辑
+                },
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
