@@ -27,7 +27,7 @@ class ConversationsTab extends StatelessWidget {
       appBar: AppBar(
         title: const Text('会话'),
         centerTitle: true,
-        backgroundColor: Theme.of(context).cardColorWithElevation,
+        backgroundColor: Theme.of(context).cardColor,
         elevation: 0.5,
       ),
       body: conversationList.isEmpty
