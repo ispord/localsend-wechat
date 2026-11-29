@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:localsend_app/pages/tabs/send_tab_vm.dart'; // 引入原版VM中的PickFileAction
+import 'package:localsend_app/pages/tabs/send_tab_vm.dart'; 
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -44,7 +44,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     final options = FilePickerOption.getOptionsForPlatform();
     if (options.isEmpty) return;
 
-    // 弹出选择器
     showModalBottomSheet(
       context: context,
       builder: (context) {
@@ -57,21 +56,31 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                 onTap: () async {
                   Navigator.pop(context); // 关弹窗
                   
-                  // 1. 调起原版文件选择并添加到 Provider
+                  // 1. 清空之前的选中记录
+                  ref.redux(selectedSendingFilesProvider).dispatch(ClearSelectionAction());
+
+                  // 2. 调起原版文件选择
                   await ref.global.dispatchAsync(
                     PickFileAction(option: option, context: context),
                   );
 
-                  // 2. 检查是否选中了文件
+                  // 3. 检查是否选中
                   final selectedFiles = ref.read(selectedSendingFilesProvider);
                   if (selectedFiles.isEmpty) return;
 
-                  // 3. 找到目标设备
+                  // 4. 找到目标设备
                   final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
                   final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
-                  if (targetDevice == null) return;
+                  if (targetDevice == null) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('设备已离线，无法发送')),
+                      );
+                    }
+                    return;
+                  }
 
-                  // 4. 调用原版引擎发送
+                  // 5. 发送
                   await ref.notifier(sendProvider).startSession(
                     target: targetDevice,
                     files: selectedFiles,
