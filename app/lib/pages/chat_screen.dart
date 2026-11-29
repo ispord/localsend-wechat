@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:localsend_app/pages/chat_screen.dart'; // 如果你改名了，去掉这行
+import 'package:localsend_app/pages/tabs/send_tab_vm.dart'; // 引入原版VM中的PickFileAction
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
-import 'package:localsend_app/util/native/file_picker.dart'; // 使用原版自带的文件选择器
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -41,39 +41,49 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   void _pickAndSendFile() async {
-    // 使用原版的底层选择器
     final options = FilePickerOption.getOptionsForPlatform();
-    
     if (options.isEmpty) return;
-    // 取第一个选项（通常是文件）
-    final option = options.first;
 
-    try {
-      // 调用原版选择器
-      final xFiles = await pickFilesFromSystem(option, context);
-      if (xFiles.isEmpty) return;
+    // 弹出选择器
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Wrap(
+            children: options.map((option) {
+              return ListTile(
+                leading: Icon(option.icon),
+                title: Text(option.label),
+                onTap: () async {
+                  Navigator.pop(context); // 关弹窗
+                  
+                  // 1. 调起原版文件选择并添加到 Provider
+                  await ref.global.dispatchAsync(
+                    PickFileAction(option: option, context: context),
+                  );
 
-      final crossFiles = await Future.wait(xFiles.map((f) => CrossFileConverters.convertXFile(f)));
-      
-      // 调用原版极速发送
-      final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
-      final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
-      
-      if (targetDevice != null) {
-        await ref.notifier(sendProvider).startSession(
-          target: targetDevice,
-          files: crossFiles,
-          background: false,
+                  // 2. 检查是否选中了文件
+                  final selectedFiles = ref.read(selectedSendingFilesProvider);
+                  if (selectedFiles.isEmpty) return;
+
+                  // 3. 找到目标设备
+                  final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
+                  final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
+                  if (targetDevice == null) return;
+
+                  // 4. 调用原版引擎发送
+                  await ref.notifier(sendProvider).startSession(
+                    target: targetDevice,
+                    files: selectedFiles,
+                    background: false,
+                  );
+                },
+              );
+            }).toList(),
+          ),
         );
-      }
-    } catch (e) {
-      debugPrint("发送失败: $e");
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('发送失败: $e')),
-        );
-      }
-    }
+      },
+    );
   }
 
   void _scrollToBottom() {
@@ -118,23 +128,12 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                       color: msg.isMe ? Colors.green[400] : Colors.grey[200],
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (msg.isFile) ...[
-                          Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.grey[600], size: 20),
-                          const SizedBox(width: 8),
-                        ],
-                        Flexible(
-                          child: Text(
-                            msg.text,
-                            style: TextStyle(
-                              color: msg.isMe ? Colors.white : Colors.black87,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      msg.text,
+                      style: TextStyle(
+                        color: msg.isMe ? Colors.white : Colors.black87,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                 );
