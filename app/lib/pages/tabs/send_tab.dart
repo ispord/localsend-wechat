@@ -45,7 +45,7 @@ class SendTab extends StatelessWidget {
                       context,
                       MaterialPageRoute(
                         builder: (context) => ChatScreen(
-                          deviceName: device.alias,
+                          deviceName: device.alias ?? '未知设备', 
                           deviceIp: device.ip,
                         ),
                       ),
