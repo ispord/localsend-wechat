@@ -30,9 +30,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final List<ChatMessage> _messages = [];
   final ScrollController _scrollController = ScrollController();
   
-  // 用于接收消息的 ServerSocket
   ServerSocket? _serverSocket;
-  // 监听端口的 StreamSubscription
   StreamSubscription? _serverSubscription;
 
   @override
@@ -50,15 +48,12 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  // 启动本地服务器监听（端口 8080）
   void _startListening() async {
     try {
-      // 绑定所有网卡的 8080 端口，这样局域网内其他设备才能连进来
       _serverSocket = await ServerSocket.bind(InternetAddress.anyIPv4, 8080);
       debugPrint("监听端口 8080 启动成功");
       
       _serverSubscription = _serverSocket!.listen((Socket client) {
-        // 收到连接后读取数据
         client.listen(
           (data) {
             final text = utf8.decode(data);
@@ -67,12 +62,8 @@ class _ChatScreenState extends State<ChatScreen> {
             });
             _scrollToBottom();
           },
-          onDone: () {
-            client.destroy();
-          },
-          onError: (e) {
-            debugPrint("Socket 错误: $e");
-          },
+          onDone: () => client.destroy(),
+          onError: (e) => debugPrint("Socket 错误: $e"),
         );
       });
     } catch (e) {
@@ -80,7 +71,6 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  // 通过 Socket 发送文字
   void _sendMessage() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
@@ -92,7 +82,6 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
 
     try {
-      // 连接对方的 8080 端口
       final socket = await Socket.connect(widget.deviceIp, 8080, timeout: const Duration(seconds: 3));
       socket.write(text);
       await socket.flush();
@@ -156,29 +145,33 @@ class _ChatScreenState extends State<ChatScreen> {
               },
             ),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).cardColor,
-              border: Border(top: BorderSide(color: Colors.grey.shade300)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    decoration: const InputDecoration(
-                      hintText: '输入消息...',
-                      border: InputBorder.none,
+          // 这里包了一层 SafeArea，解决底部导航键遮挡问题
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardColor,
+                border: Border(top: BorderSide(color: Colors.grey.shade300)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      decoration: const InputDecoration(
+                        hintText: '输入消息...',
+                        border: InputBorder.none,
+                      ),
+                      onSubmitted: (_) => _sendMessage(),
                     ),
-                    onSubmitted: (_) => _sendMessage(),
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.send, color: Colors.green),
-                  onPressed: _sendMessage,
-                ),
-              ],
+                  IconButton(
+                    icon: const Icon(Icons.send, color: Colors.green),
+                    onPressed: _sendMessage,
+                  ),
+                ],
+              ),
             ),
           ),
         ],
