@@ -71,6 +71,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  // 发送文字的核心逻辑
   void _sendMessage() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
@@ -145,7 +146,7 @@ class _ChatScreenState extends State<ChatScreen> {
               },
             ),
           ),
-          // 这里包了一层 SafeArea，解决底部导航键遮挡问题
+          // 修复底部导航键遮挡
           SafeArea(
             top: false,
             child: Container(
