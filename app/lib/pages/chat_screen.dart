@@ -6,7 +6,7 @@ import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_isolates/model/file_type.dart';
+import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -52,24 +52,16 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
       return;
     }
 
-    // 直接唤起系统原生文件选择器
+    // 使用原版的 CrossFileConverters 来转换文件，避免自己写构造导致参数缺失
     final result = await plugin.FilePicker.platform.pickFiles(allowMultiple: true);
-
     if (result == null || result.files.isEmpty) return;
 
-    // 转换为原版所需的 CrossFile
     final List<CrossFile> crossFiles = [];
     for (var file in result.files) {
       if (file.path != null) {
-        final f = File(file.path!);
-        final stat = await f.stat();
-        crossFiles.add(CrossFile(
-          path: file.path!,
-          name: file.name,
-          size: stat.size,
-          fileType: FileType.fromMime(file.extension ?? ''),
-          lastModified: stat.modified,
-        ));
+        // 这里直接调用原版的转换器，它会自动处理好 thumbnail、size 等所有参数
+        final crossFile = await CrossFileConverters.convertXFile(XFile(file.path!));
+        crossFiles.add(crossFile);
       }
     }
 
