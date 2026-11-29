@@ -1,18 +1,13 @@
-import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
-
-class ChatMessage {
-  final String text;
-  final bool isMe;
-  ChatMessage({required this.text, required this.isMe});
-}
+import 'package:localsend_app/model/chat_message.dart';
 
 class ChatScreen extends StatefulWidget {
   final String deviceName;
   final String deviceIp;
 
-  // 强制要求传入非空字符串
-    const ChatScreen({super.key, required String this.deviceName, required String this.deviceIp});
+  const ChatScreen({super.key, required String this.deviceName, required String this.deviceIp});
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -23,29 +18,61 @@ class _ChatScreenState extends State<ChatScreen> {
   final List<ChatMessage> _messages = [];
   final ScrollController _scrollController = ScrollController();
 
-  void _sendMessage() {
+  // 发送消息的真实网络请求
+  void _sendMessage() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
 
+    // 1. 先显示在本地界面
     setState(() {
       _messages.add(ChatMessage(text: text, isMe: true));
     });
     _controller.clear();
-    
-    // 滚动到底部
-    Future.delayed(const Duration(milliseconds: 100), () {
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
-      );
-    });
+    _scrollToBottom();
 
-    // 模拟对方回复（用于测试UI）
-    Timer(const Duration(seconds: 1), () {
-      setState(() {
-        _messages.add(ChatMessage(text: "我已收到你的消息: $text", isMe: false));
+    // 2. 通过网络请求发送给对方
+    try {
+      // 注意：LocalSend 默认端口是 53317，我们复用它的 HTTP 发送通道
+      final targetUrl = Uri.parse('http://${widget.deviceIp}:53317/api/localsend/v2/send-message');
+      
+      final client = HttpClient();
+      final request = await client.postUrl(targetUrl);
+      request.headers.contentType = ContentType.json;
+      
+      // 组装消息体
+      final body = jsonEncode({
+        'text': text,
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+        'senderName': '局域网用户', // 后续可以从 provider 获取当前用户昵称
       });
+      
+      request.write(body);
+      final response = await request.close();
+      
+      if (response.statusCode == 200 || response.statusCode == 204) {
+        print("消息发送成功！");
+      } else {
+        print("消息发送失败：状态码 ${response.statusCode}");
+      }
+    } catch (e) {
+      print("网络错误：$e");
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('发送失败，请检查对方是否在线')),
+        );
+      }
+    }
+  }
+
+  void _scrollToBottom() {
+    Future.delayed(const Duration(milliseconds: 100), () {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
     });
   }
 
