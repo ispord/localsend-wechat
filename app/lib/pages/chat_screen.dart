@@ -1,11 +1,7 @@
 import 'dart:async';
+import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
-import 'package:localsend_app/pages/tabs/send_tab_vm.dart'; 
 import 'package:localsend_app/provider/chat_provider.dart';
-import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
-import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
-import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -41,58 +37,25 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   void _pickAndSendFile() async {
-    final options = FilePickerOption.getOptionsForPlatform();
-    if (options.isEmpty) return;
+    try {
+      // 如果你用的版本报错 .platform，把这行换成 final result = await plugin.FilePicker.pickFiles(...) 即可
+      final result = await plugin.FilePicker.pickFiles(allowMultiple: false);
+      
+      if (result == null || result.files.isEmpty) return;
+      
+      final file = result.files.first;
+      if (file.name.isEmpty) return;
 
-    showModalBottomSheet(
-      context: context,
-      builder: (context) {
-        return SafeArea(
-          child: Wrap(
-            children: options.map((option) {
-              return ListTile(
-                leading: Icon(option.icon),
-                title: Text(option.label),
-                onTap: () async {
-                  Navigator.pop(context); // 关弹窗
-                  
-                  // 1. 清空之前的选中记录
-                  ref.redux(selectedSendingFilesProvider).dispatch(ClearSelectionAction());
-
-                  // 2. 调起原版文件选择
-                  await ref.global.dispatchAsync(
-                    PickFileAction(option: option, context: context),
-                  );
-
-                  // 3. 检查是否选中
-                  final selectedFiles = ref.read(selectedSendingFilesProvider);
-                  if (selectedFiles.isEmpty) return;
-
-                  // 4. 找到目标设备
-                  final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
-                  final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
-                  if (targetDevice == null) {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('设备已离线，无法发送')),
-                      );
-                    }
-                    return;
-                  }
-
-                  // 5. 发送
-                  await ref.notifier(sendProvider).startSession(
-                    target: targetDevice,
-                    files: selectedFiles,
-                    background: false,
-                  );
-                },
-              );
-            }).toList(),
-          ),
+      // 发送文件名通知
+      await ref.notifier(chatProvider).sendFile(widget.deviceIp, file.name);
+      
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('文件发送失败: $e')),
         );
-      },
-    );
+      }
+    }
   }
 
   void _scrollToBottom() {
@@ -137,12 +100,23 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                       color: msg.isMe ? Colors.green[400] : Colors.grey[200],
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Text(
-                      msg.text,
-                      style: TextStyle(
-                        color: msg.isMe ? Colors.white : Colors.black87,
-                        fontSize: 16,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (msg.isFile) ...[
+                          Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.grey[600], size: 20),
+                          const SizedBox(width: 8),
+                        ],
+                        Flexible(
+                          child: Text(
+                            msg.text,
+                            style: TextStyle(
+                              color: msg.isMe ? Colors.white : Colors.black87,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 );
