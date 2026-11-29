@@ -1,7 +1,20 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:localsend_app/model/chat_message.dart';
+
+// --- 直接定义在这里，避免找不到文件 ---
+class ChatMessage {
+  final String text;
+  final bool isMe;
+  final DateTime timestamp;
+
+  ChatMessage({
+    required this.text,
+    required this.isMe,
+    DateTime? timestamp,
+  }) : timestamp = timestamp ?? DateTime.now();
+}
+// --------------------------------------
 
 class ChatScreen extends StatefulWidget {
   final String deviceName;
@@ -43,19 +56,19 @@ class _ChatScreenState extends State<ChatScreen> {
       final body = jsonEncode({
         'text': text,
         'timestamp': DateTime.now().millisecondsSinceEpoch,
-        'senderName': '局域网用户', // 后续可以从 provider 获取当前用户昵称
+        'senderName': '局域网用户',
       });
       
       request.write(body);
       final response = await request.close();
       
       if (response.statusCode == 200 || response.statusCode == 204) {
-        print("消息发送成功！");
+        debugPrint("消息发送成功！");
       } else {
-        print("消息发送失败：状态码 ${response.statusCode}");
+        debugPrint("消息发送失败：状态码 ${response.statusCode}");
       }
     } catch (e) {
-      print("网络错误：$e");
+      debugPrint("网络错误：$e");
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('发送失败，请检查对方是否在线')),
