@@ -12,7 +12,7 @@ class ChatScreen extends StatefulWidget {
   final String deviceIp;
 
   // 强制要求传入非空字符串
-  const ChatScreen({super.key, required String this.deviceName, required this.deviceIp});
+    const ChatScreen({super.key, required String this.deviceName, required this.deviceIp});
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
