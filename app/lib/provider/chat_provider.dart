@@ -41,10 +41,9 @@ class ChatNotifier extends Notifier<ChatState> {
     return ChatState(messages: []);
   }
 
-  Future<Directory> _getDownloadDir() async {
+  // 获取 App 专用的安全存储路径（无需申请任何权限）
+  Future<Directory> _getSafeDir() async {
     if (Platform.isAndroid) {
-      final dir = Directory('/storage/emulated/0/Download');
-      if (await dir.exists()) return dir;
       return await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
     } else {
       final downloads = await getDownloadsDirectory();
@@ -70,11 +69,17 @@ class ChatNotifier extends Notifier<ChatState> {
           (data) async {
             if (!isHeaderRead) {
               buffer.addAll(data);
-              final str = utf8.decode(buffer, allowMalformed: true);
-              final endIndex = str.indexOf('\r\n');
-              
-              if (endIndex != -1) {
-                header = str.substring(0, endIndex);
+              // 找到 \r\n 作为头部的结束标记
+              int separatorIndex = -1;
+              for (int i = 0; i < buffer.length - 1; i++) {
+                if (buffer[i] == 13 && buffer[i + 1] == 10) {
+                  separatorIndex = i;
+                  break;
+                }
+              }
+
+              if (separatorIndex != -1) {
+                header = utf8.decode(buffer.sublist(0, separatorIndex));
                 isHeaderRead = true;
                 
                 if (header.startsWith('TEXT:')) {
@@ -87,20 +92,18 @@ class ChatNotifier extends Notifier<ChatState> {
                     final fileName = parts[0];
                     totalBytes = int.parse(parts[1]);
                     
-                    final dir = await _getDownloadDir();
+                    final dir = await _getSafeDir();
                     receivingFile = File('${dir.path}/$fileName');
                     fileSink = receivingFile!.openWrite();
 
                     // 处理头部的残余字节
-                    final headerBytesLength = utf8.encode(header).length + 2; // +2 是 \r\n
-                    final remainingData = buffer.sublist(headerBytesLength);
-                    
+                    final remainingData = buffer.sublist(separatorIndex + 2);
                     if (remainingData.isNotEmpty) {
                       fileSink!.add(remainingData);
                       receivedBytes += remainingData.length;
                     }
 
-                    // 立刻推送到 UI 触发刷新（此时虽然文件还没写完，但会先显示占位）
+                    // 先在 UI 上推入气泡，此时还在接收，UI会先显示文件名
                     addMessage(ChatMessage(
                       text: '[文件] $fileName',
                       isMe: false,
@@ -113,26 +116,17 @@ class ChatNotifier extends Notifier<ChatState> {
                 buffer.clear();
               }
             } else {
-              // 持续接收文件本体数据
               if (fileSink != null) {
                 fileSink!.add(data);
                 receivedBytes += data.length;
+                // 接收完毕
                 if (receivedBytes >= totalBytes) {
                   await fileSink!.flush();
                   await fileSink!.close();
                   fileSink = null;
                   receivingFile = null;
                   
-                  // 写完后再推一次状态，触发 UI 重绘（加载出真实的图片/视频缩略图）
-                  addMessage(ChatMessage(
-                    text: '[文件] 接收完成',
-                    isMe: false,
-                    senderIp: clientIp,
-                    isFile: true,
-                    filePath: receivingFile?.path,
-                  )); 
-                  
-                  // 实际上我们通过下面这个方法去触发局部刷新
+                  // 触发 UI 重新渲染，让图片/视频缩略图真正显示出来
                   state = ChatState(messages: [...state.messages]);
                   client.destroy();
                 }
@@ -155,7 +149,6 @@ class ChatNotifier extends Notifier<ChatState> {
   }
 
   void addMessage(ChatMessage msg) {
-    // 如果要发给自己，说明是本地发送
     state = ChatState(messages: [...state.messages, msg]);
   }
 
@@ -185,7 +178,6 @@ class ChatNotifier extends Notifier<ChatState> {
       final socket = await Socket.connect(ip, 8080, timeout: const Duration(seconds: 5));
       socket.write('FILE:$fileName|$fileSize\r\n');
       
-      // 使用流式写入，避免大文件爆内存
       await socket.addStream(file.openRead());
       await socket.flush();
       socket.destroy();
