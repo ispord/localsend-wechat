@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:path_provider/path_provider.dart'; // 用于跨平台路径
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatMessage {
@@ -41,6 +41,20 @@ class ChatNotifier extends Notifier<ChatState> {
     return ChatState(messages: []);
   }
 
+  Future<Directory> _getDownloadDir() async {
+    if (Platform.isAndroid) {
+      // 安卓通常使用 Download 目录，或者 App 外部存储目录
+      final dir = Directory('/storage/emulated/0/Download');
+      if (await dir.exists()) return dir;
+      return await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
+    } else {
+      // Windows / Mac / Linux 获取系统的下载目录
+      final downloads = await getDownloadsDirectory();
+      if (downloads != null) return downloads;
+      return await getApplicationDocumentsDirectory();
+    }
+  }
+
   void _startListening() async {
     try {
       _serverSocket = await ServerSocket.bind(InternetAddress.anyIPv4, 8080);
@@ -70,22 +84,16 @@ class ChatNotifier extends Notifier<ChatState> {
                     final fileName = parts[0];
                     totalBytes = int.parse(parts[1]);
                     
-                    // 保存到手机的 Download 目录
-                    Directory? dir;
-                    if (Platform.isAndroid) {
-                      dir = Directory('/storage/emulated/0/Download');
-                    } else {
-                      dir = await getDownloadsDirectory();
-                    }
-                    receivingFile = File('${dir?.path}/$fileName');
+                    // 修复点：根据平台获取合法的存储路径
+                    final dir = await _getDownloadDir();
+                    receivingFile = File('${dir.path}/$fileName');
                     
-                    // 立刻显示占位气泡，不等传完
                     addMessage(ChatMessage(
                       text: '[文件] $fileName',
                       isMe: false,
                       senderIp: clientIp,
                       isFile: true,
-                      filePath: receivingFile!.path, // 给好路径，UI就能直接加载图片
+                      filePath: receivingFile!.path,
                     ));
 
                     final sink = receivingFile!.openWrite();
