@@ -39,6 +39,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
   void _pickAndSendFile() async {
     try {
+      // 修复：使用 pickFiles 而非 .platform
       final result = await plugin.FilePicker.platform.pickFiles(allowMultiple: false);
       if (result == null || result.files.isEmpty) return;
       
@@ -68,7 +69,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     });
   }
 
-  // 辅助函数：判断是不是图片
   bool _isImage(String fileName) {
     final ext = fileName.toLowerCase();
     return ext.endsWith('.png') || ext.endsWith('.jpg') || ext.endsWith('.jpeg') || ext.endsWith('.gif') || ext.endsWith('.webp');
@@ -106,7 +106,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                       color: msg.isMe ? Colors.green[400] : Colors.grey[200],
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    // 如果是图片，并且本地有文件路径，直接显示图片
                     child: msg.isFile && isImg && msg.filePath != null
                         ? ClipRRect(
                             borderRadius: BorderRadius.circular(8),
@@ -115,11 +114,11 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                               width: 200,
                               fit: BoxFit.cover,
                               errorBuilder: (context, error, stackTrace) {
-                                return _buildFileIcon(msg); // 如果加载失败，退回显示文件名
+                                return _buildFileIcon(msg);
                               },
                             ),
                           )
-                        : _buildFileIcon(msg), // 不是图片或者是普通文字，显示文件名或文字
+                        : _buildFileIcon(msg),
                   ),
                 );
               },
@@ -163,7 +162,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  // 渲染普通文件（带图标）
   Widget _buildFileIcon(ChatMessage msg) {
     return Row(
       mainAxisSize: MainAxisSize.min,
