@@ -65,8 +65,15 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   void _scrollToBottom() {
-    // 延迟 200ms 确保布局已完成
-    Future.delayed(const Duration(milliseconds: 200), () {
+    // 第一段：50ms 时先跳到底部（应对纯文本的快速刷新）
+    Future.delayed(const Duration(milliseconds: 50), () {
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
+
+    // 第二段：300ms 时再次强制跳到底部（应对图片/视频渲染撑开高度后的回弹）
+    Future.delayed(const Duration(milliseconds: 300), () {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
