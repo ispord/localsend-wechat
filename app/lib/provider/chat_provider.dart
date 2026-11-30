@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatMessage {
@@ -40,26 +41,75 @@ class ChatNotifier extends Notifier<ChatState> {
     return ChatState(messages: []);
   }
 
-  // 这个全局监听只用来收纯文字！文件交给原版底层了！
   void _startListening() async {
     try {
       _serverSocket = await ServerSocket.bind(InternetAddress.anyIPv4, 8080);
       _serverSocket!.listen((Socket client) async {
         final clientIp = client.remoteAddress.address;
-        List<int> buffer = [];
+        String header = "";
+        bool isHeaderRead = false;
+        File? receivingFile;
+        int receivedBytes = 0;
+        int totalBytes = 0;
 
         client.listen(
-          (data) {
-            buffer.addAll(data);
-            if (data.contains(13)) { // 回车符
-              final text = utf8.decode(buffer, allowMalformed: true).trim();
-              if (text.startsWith('TEXT:')) {
-                addMessage(ChatMessage(text: text.substring(5), isMe: false, senderIp: clientIp));
+          (data) async {
+            if (!isHeaderRead) {
+              final str = utf8.decode(data, allowMalformed: true);
+              final endIndex = str.indexOf('\r\n');
+              if (endIndex != -1) {
+                header = str.substring(0, endIndex);
+                isHeaderRead = true;
+                
+                if (header.startsWith('TEXT:')) {
+                  addMessage(ChatMessage(text: header.substring(5), isMe: false, senderIp: clientIp));
+                  client.destroy();
+                } else if (header.startsWith('FILE:')) {
+                  final parts = header.substring(5).split('|');
+                  if (parts.length == 2) {
+                    final fileName = parts[0];
+                    totalBytes = int.parse(parts[1]);
+                    
+                    // 保存到手机的 Download 目录
+                    Directory? dir;
+                    if (Platform.isAndroid) {
+                      dir = Directory('/storage/emulated/0/Download');
+                    } else {
+                      dir = await getDownloadsDirectory();
+                    }
+                    receivingFile = File('${dir?.path}/$fileName');
+                    
+                    // 立刻显示占位气泡，不等传完
+                    addMessage(ChatMessage(
+                      text: '[文件] $fileName',
+                      isMe: false,
+                      senderIp: clientIp,
+                      isFile: true,
+                      filePath: receivingFile!.path, // 给好路径，UI就能直接加载图片
+                    ));
+
+                    final sink = receivingFile!.openWrite();
+                    final remainingData = data.sublist(endIndex + 2);
+                    if (remainingData.isNotEmpty) {
+                      sink.add(remainingData);
+                      receivedBytes += remainingData.length;
+                    }
+                  }
+                }
               }
-              buffer.clear();
+            } else {
+              if (receivingFile != null) {
+                receivingFile!.writeAsBytesSync(data, mode: FileMode.append);
+                receivedBytes += data.length;
+                if (receivedBytes >= totalBytes) {
+                  client.destroy();
+                  receivingFile = null;
+                }
+              }
             }
           },
           onDone: () => client.destroy(),
+          onError: (e) => debugPrint("Socket 接收错误: $e"),
         );
       });
     } catch (e) {
@@ -77,12 +127,31 @@ class ChatNotifier extends Notifier<ChatState> {
 
     try {
       final socket = await Socket.connect(ip, 8080, timeout: const Duration(seconds: 3));
-      socket.write('TEXT:$text\r');
+      socket.write('TEXT:$text\r\n');
       await socket.flush();
       socket.destroy();
     } catch (e) {
       debugPrint("发送失败: $e");
       throw Exception("发送失败");
+    }
+  }
+
+  Future<void> sendFile(String ip, String fileName, String filePath) async {
+    final msg = ChatMessage(text: '[文件] $fileName', isMe: true, senderIp: ip, isFile: true, filePath: filePath);
+    addMessage(msg);
+
+    try {
+      final file = File(filePath);
+      final fileSize = await file.length();
+      
+      final socket = await Socket.connect(ip, 8080, timeout: const Duration(seconds: 3));
+      socket.write('FILE:$fileName|$fileSize\r\n');
+      await socket.addStream(file.openRead());
+      await socket.flush();
+      socket.destroy();
+    } catch (e) {
+      debugPrint("发送文件失败: $e");
+      throw Exception("发送文件失败");
     }
   }
 
