@@ -4,7 +4,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
-import 'package:localsend_isolates/model/file_type.dart'; // 用于判断文件类型
+import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
@@ -56,22 +56,26 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     final List<CrossFile> crossFiles = [];
     for (var file in files) {
       final fileStat = await file.stat();
-      
-      // 【修复点】：彻底避开 XFile，手动构建原版的 CrossFile 对象
+      final fileName = file.uri.pathSegments.last;
+
+      // 【终极修复】：手动 new CrossFile，补齐所有必填参数
       final cross = CrossFile(
-        name: file.uri.pathSegments.last,
+        name: fileName,
         size: fileStat.size,
-        fileType: FileType.fromName(file.path), // 根据后缀名判断类型
+        fileType: FileType.fromName(fileName), // 根据文件名后缀自动推断类型
         path: file.path,
         lastModified: fileStat.modified,
         lastAccessed: fileStat.accessed,
+        thumbnail: null, // 必填参数，传 null 即可
+        asset: null,     // 必填参数，传 null
+        bytes: null,     // 必填参数，传 null
       );
       
       crossFiles.add(cross);
       
       ref.notifier(chatProvider).addMessage(
         ChatMessage(
-          text: '[文件] ${file.uri.pathSegments.last}',
+          text: '[文件] $fileName',
           isMe: true,
           senderIp: widget.deviceIp,
           isFile: true,
