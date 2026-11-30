@@ -44,14 +44,17 @@ jobs:
         working-directory: ${{ env.APK_BUILD_DIR }}/app
         run: flutter pub get
 
-      - name: Build APK
+      # 核心修改：打包 Release 版本，并且按 CPU 架构拆分（--split-per-abi）
+      # 如果因为原版代码没配置签名而报错，可以暂时在后面加 --no-shrink 试试
+      - name: Build APK (Release)
         working-directory: ${{ env.APK_BUILD_DIR }}/app
-        # 这里直接打 Debug 包，不需要签名，也不需要拆分 abi，确保只有一个通用包
-        run: flutter build apk --debug
+        run: flutter build apk --release --split-per-abi
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
-          name: app-debug-apk
-          # 这里的路径对准 debug 包的真实生成路径
-          path: ${{ env.APK_BUILD_DIR }}/app/build/app/outputs/flutter-apk/app-debug.apk
+          name: app-release-apk
+          path: |
+            ${{ env.APK_BUILD_DIR }}/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            ${{ env.APK_BUILD_DIR }}/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            ${{ env.APK_BUILD_DIR }}/app/build/app/outputs/flutter-apk/app-x86_64-release.apk
