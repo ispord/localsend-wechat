@@ -4,10 +4,10 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_isolates/model/file_type.dart'; // 用于判断文件类型
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:open_file/open_file.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:video_player/video_player.dart';
@@ -55,8 +55,18 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
     final List<CrossFile> crossFiles = [];
     for (var file in files) {
-      // 【修复点】：直接传入文件路径，让原版底层自己去 new XFile
-      final cross = await CrossFileConverters.convertXFile(file.path);
+      final fileStat = await file.stat();
+      
+      // 【修复点】：彻底避开 XFile，手动构建原版的 CrossFile 对象
+      final cross = CrossFile(
+        name: file.uri.pathSegments.last,
+        size: fileStat.size,
+        fileType: FileType.fromName(file.path), // 根据后缀名判断类型
+        path: file.path,
+        lastModified: fileStat.modified,
+        lastAccessed: fileStat.accessed,
+      );
+      
       crossFiles.add(cross);
       
       ref.notifier(chatProvider).addMessage(
