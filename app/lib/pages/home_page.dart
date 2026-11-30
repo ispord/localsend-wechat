@@ -118,7 +118,7 @@ class _HomePageState extends State<HomePage> with Refena {
                             children: [
                               SizedBox(height: 20),
                               Text(
-                                'LAN Chat', // 修改了桌面端顶部文字
+                                'LSchat', // 修改了桌面端顶部文字
                                 style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
                                 textAlign: TextAlign.center,
                               ),
