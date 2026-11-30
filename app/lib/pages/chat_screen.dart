@@ -1,7 +1,10 @@
 import 'dart:async';
-import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
+import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
+import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/util/native/cross_file_converters.dart';
+import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -36,26 +39,53 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     }
   }
 
+  // 核心修复：调用原版文件选择，并直接弹出原版发送进度条
   void _pickAndSendFile() async {
-    try {
-      // 如果你用的版本报错 .platform，把这行换成 final result = await plugin.FilePicker.pickFiles(...) 即可
-      final result = await plugin.FilePicker.pickFiles(allowMultiple: false);
-      
-      if (result == null || result.files.isEmpty) return;
-      
-      final file = result.files.first;
-      if (file.name.isEmpty) return;
+    // 1. 获取当前对应的设备
+    final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
+    final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
 
-      // 发送文件名通知
-      await ref.notifier(chatProvider).sendFile(widget.deviceIp, file.name);
-      
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('文件发送失败: $e')),
-        );
-      }
+    if (targetDevice == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('设备已离线，无法发送文件')),
+      );
+      return;
     }
+
+    // 2. 弹出原版的文件选择菜单
+    final options = FilePickerOption.getOptionsForPlatform();
+    showModalBottomSheet(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Wrap(
+            children: options.map((option) {
+              return ListTile(
+                leading: Icon(option.icon),
+                title: Text(option.label),
+                onTap: () async {
+                  Navigator.pop(context); // 关闭菜单
+
+                  // 调用原版的文件选择器
+                  final files = await pickFilesFromSystem(context: context, option: option);
+                  if (files.isEmpty) return;
+
+                  // 转换格式
+                  final crossFiles = await Future.wait(files.map((f) => CrossFileConverters.convertXFile(f)));
+                  
+                  // 调用原版传输引擎（会弹出原版进度条）
+                  await ref.notifier(sendProvider).startSession(
+                    target: targetDevice,
+                    files: crossFiles,
+                    background: false,
+                  );
+                },
+              );
+            }).toList(),
+          ),
+        );
+      },
+    );
   }
 
   void _scrollToBottom() {
