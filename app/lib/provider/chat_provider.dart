@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart'; // 用于跨平台路径
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatMessage {
@@ -43,12 +43,10 @@ class ChatNotifier extends Notifier<ChatState> {
 
   Future<Directory> _getDownloadDir() async {
     if (Platform.isAndroid) {
-      // 安卓通常使用 Download 目录，或者 App 外部存储目录
       final dir = Directory('/storage/emulated/0/Download');
       if (await dir.exists()) return dir;
       return await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
     } else {
-      // Windows / Mac / Linux 获取系统的下载目录
       final downloads = await getDownloadsDirectory();
       if (downloads != null) return downloads;
       return await getApplicationDocumentsDirectory();
@@ -63,14 +61,18 @@ class ChatNotifier extends Notifier<ChatState> {
         String header = "";
         bool isHeaderRead = false;
         File? receivingFile;
+        IOSink? fileSink;
         int receivedBytes = 0;
         int totalBytes = 0;
+        List<int> buffer = [];
 
         client.listen(
           (data) async {
             if (!isHeaderRead) {
-              final str = utf8.decode(data, allowMalformed: true);
+              buffer.addAll(data);
+              final str = utf8.decode(buffer, allowMalformed: true);
               final endIndex = str.indexOf('\r\n');
+              
               if (endIndex != -1) {
                 header = str.substring(0, endIndex);
                 isHeaderRead = true;
@@ -78,16 +80,27 @@ class ChatNotifier extends Notifier<ChatState> {
                 if (header.startsWith('TEXT:')) {
                   addMessage(ChatMessage(text: header.substring(5), isMe: false, senderIp: clientIp));
                   client.destroy();
+                  return;
                 } else if (header.startsWith('FILE:')) {
                   final parts = header.substring(5).split('|');
                   if (parts.length == 2) {
                     final fileName = parts[0];
                     totalBytes = int.parse(parts[1]);
                     
-                    // 修复点：根据平台获取合法的存储路径
                     final dir = await _getDownloadDir();
                     receivingFile = File('${dir.path}/$fileName');
+                    fileSink = receivingFile!.openWrite();
+
+                    // 处理头部的残余字节
+                    final headerBytesLength = utf8.encode(header).length + 2; // +2 是 \r\n
+                    final remainingData = buffer.sublist(headerBytesLength);
                     
+                    if (remainingData.isNotEmpty) {
+                      fileSink!.add(remainingData);
+                      receivedBytes += remainingData.length;
+                    }
+
+                    // 立刻推送到 UI 触发刷新（此时虽然文件还没写完，但会先显示占位）
                     addMessage(ChatMessage(
                       text: '[文件] $fileName',
                       isMe: false,
@@ -95,29 +108,45 @@ class ChatNotifier extends Notifier<ChatState> {
                       isFile: true,
                       filePath: receivingFile!.path,
                     ));
-
-                    final sink = receivingFile!.openWrite();
-                    final remainingData = data.sublist(endIndex + 2);
-                    if (remainingData.isNotEmpty) {
-                      sink.add(remainingData);
-                      receivedBytes += remainingData.length;
-                    }
                   }
                 }
+                buffer.clear();
               }
             } else {
-              if (receivingFile != null) {
-                receivingFile!.writeAsBytesSync(data, mode: FileMode.append);
+              // 持续接收文件本体数据
+              if (fileSink != null) {
+                fileSink!.add(data);
                 receivedBytes += data.length;
                 if (receivedBytes >= totalBytes) {
-                  client.destroy();
+                  await fileSink!.flush();
+                  await fileSink!.close();
+                  fileSink = null;
                   receivingFile = null;
+                  
+                  // 写完后再推一次状态，触发 UI 重绘（加载出真实的图片/视频缩略图）
+                  addMessage(ChatMessage(
+                    text: '[文件] 接收完成',
+                    isMe: false,
+                    senderIp: clientIp,
+                    isFile: true,
+                    filePath: receivingFile?.path,
+                  )); 
+                  
+                  // 实际上我们通过下面这个方法去触发局部刷新
+                  state = ChatState(messages: [...state.messages]);
+                  client.destroy();
                 }
               }
             }
           },
-          onDone: () => client.destroy(),
-          onError: (e) => debugPrint("Socket 接收错误: $e"),
+          onDone: () {
+            fileSink?.close();
+            client.destroy();
+          },
+          onError: (e) {
+            fileSink?.close();
+            debugPrint("Socket 接收错误: $e");
+          },
         );
       });
     } catch (e) {
@@ -126,6 +155,7 @@ class ChatNotifier extends Notifier<ChatState> {
   }
 
   void addMessage(ChatMessage msg) {
+    // 如果要发给自己，说明是本地发送
     state = ChatState(messages: [...state.messages, msg]);
   }
 
@@ -152,8 +182,10 @@ class ChatNotifier extends Notifier<ChatState> {
       final file = File(filePath);
       final fileSize = await file.length();
       
-      final socket = await Socket.connect(ip, 8080, timeout: const Duration(seconds: 3));
+      final socket = await Socket.connect(ip, 8080, timeout: const Duration(seconds: 5));
       socket.write('FILE:$fileName|$fileSize\r\n');
+      
+      // 使用流式写入，避免大文件爆内存
       await socket.addStream(file.openRead());
       await socket.flush();
       socket.destroy();
