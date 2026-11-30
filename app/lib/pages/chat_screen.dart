@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:open_file/open_file.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:video_player/video_player.dart';
 
@@ -118,7 +117,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                     alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
                     child: GestureDetector(
                       onLongPress: () => _showContextMenu(context, msg),
-                      onSecondaryTap: () => _showContextMenu(context, msg), // Windows右键
+                      onSecondaryTap: () => _showContextMenu(context, msg),
                       child: Container(
                         margin: const EdgeInsets.only(bottom: 12),
                         padding: msg.isFile ? const EdgeInsets.all(2) : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -127,7 +126,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: msg.isFile && msg.filePath != null
-                            ? (isImg ? _buildImage(msg) : isVid ? _buildVideo(msg, isMe: msg.isMe) : _buildFile(msg))
+                            ? (isImg ? _buildImage(msg) : isVid ? _buildVideo(msg) : _buildFile(msg))
                             : _buildText(msg),
                       ),
                     ),
@@ -171,7 +170,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  // 右键/长按 菜单
   void _showContextMenu(BuildContext context, ChatMessage msg) {
     if (!msg.isFile || msg.filePath == null) return;
     
@@ -218,12 +216,18 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   Widget _buildImage(ChatMessage msg) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.file(File(msg.filePath!), width: 200, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _buildFile(msg)),
+      // 使用 cacheWidth 优化性能，加载更快
+      child: Image.file(
+        File(msg.filePath!), 
+        width: 200, 
+        fit: BoxFit.cover, 
+        cacheWidth: 400,
+        errorBuilder: (_, __, ___) => _buildFile(msg),
+      ),
     );
   }
 
-  // 带真实缩略图的视频组件
-  Widget _buildVideo(ChatMessage msg, {required bool isMe}) {
+  Widget _buildVideo(ChatMessage msg) {
     return GestureDetector(
       onTap: () {
         Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayerPage(videoPath: msg.filePath!)));
@@ -236,15 +240,12 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              // 使用视频的第一帧作为缩略图
               VideoThumbnail(videoPath: msg.filePath!),
-              // 半透明遮罩
               Container(
                 width: 200,
                 height: 120,
                 color: Colors.black26,
               ),
-              // 播放按钮
               const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
             ],
           ),
@@ -281,7 +282,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 }
 
-// 辅助组件：用于生成视频缩略图
 class VideoThumbnail extends StatefulWidget {
   final String videoPath;
   const VideoThumbnail({super.key, required this.videoPath});
@@ -296,11 +296,14 @@ class _VideoThumbnailState extends State<VideoThumbnail> {
   @override
   void initState() {
     super.initState();
-    if (File(widget.videoPath).existsSync()) {
-      _controller = VideoPlayerController.file(File(widget.videoPath))
+    final file = File(widget.videoPath);
+    if (file.existsSync()) {
+      _controller = VideoPlayerController.file(file)
         ..initialize().then((_) {
           setState(() {});
-          _controller?.pause(); // 暂停在第一帧
+          _controller?.pause();
+        }).catchError((e) {
+          debugPrint("缩略图加载失败: $e");
         });
     }
   }
@@ -323,7 +326,10 @@ class _VideoThumbnailState extends State<VideoThumbnail> {
         ),
       );
     }
-    return const Center(child: CircularProgressIndicator(color: Colors.white));
+    return Container(
+      color: Colors.grey[300],
+      child: const Center(child: Icon(Icons.video_file, color: Colors.grey)),
+    );
   }
 }
 
