@@ -65,7 +65,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   void _scrollToBottom() {
-    Future.delayed(const Duration(milliseconds: 100), () {
+    // 延迟 200ms 确保布局已完成
+    Future.delayed(const Duration(milliseconds: 200), () {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
@@ -93,9 +94,10 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
       return m.senderIp == widget.deviceIp || (m.isMe && m.senderIp == widget.deviceIp);
     }).toList();
 
+    // 重点：每次列表长度变化时，强制滚动
     if (currentMessages.length > _lastMessageCount) {
       _lastMessageCount = currentMessages.length;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+      _scrollToBottom(); // 不再用 addPostFrameCallback 包装
     }
 
     return DropTarget(
@@ -219,7 +221,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  // 优化图片加载：使用 FutureBuilder 进行小延迟重试，解决 Windows 文件锁问题
   Widget _buildImage(ChatMessage msg) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
@@ -227,7 +228,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         width: 200,
         constraints: const BoxConstraints(minHeight: 100),
         child: FutureBuilder(
-          // 每次构建时尝试读取
           future: Future.delayed(const Duration(milliseconds: 200), () => File(msg.filePath!).existsSync()),
           builder: (context, snapshot) {
             if (snapshot.hasData && snapshot.data == true) {
@@ -256,19 +256,16 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  // 优化视频显示：电脑端直接调起外部播放器，手机端用原生播放
   Widget _buildVideo(ChatMessage msg) {
     return GestureDetector(
       onTap: () async {
         if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
-          // 桌面端：由于原生解码问题，直接调起系统默认播放器
           try {
             await OpenFile.open(msg.filePath!);
           } catch (e) {
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开视频: $e')));
           }
         } else {
-          // 手机端：走内置播放器
           Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayerPage(videoPath: msg.filePath!)));
         }
       },
@@ -337,7 +334,6 @@ class _VideoThumbnailState extends State<VideoThumbnail> {
   @override
   void initState() {
     super.initState();
-    // 桌面端直接放弃尝试加载缩略图，避免卡死转圈
     if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
       _hasError = true;
       return;
@@ -367,7 +363,6 @@ class _VideoThumbnailState extends State<VideoThumbnail> {
   @override
   Widget build(BuildContext context) {
     if (_hasError) {
-      // 加载失败或桌面端，展示黑色背景+视频图标
       return Container(
         color: Colors.black87,
         child: const Center(child: Icon(Icons.video_library, color: Colors.white54, size: 40)),
