@@ -1,5 +1,6 @@
-import 'dart:async';
+、import 'dart:async';
 import 'dart:io';
+import 'package:cross_file/cross_file.dart' as cross_file; // 引入正确的包并重命名
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
@@ -7,7 +8,7 @@ import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart'; // 引入原版转换器
+import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:open_file/open_file.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:video_player/video_player.dart';
@@ -57,8 +58,11 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     for (var file in files) {
       final fileName = file.uri.pathSegments.last;
 
-      // 【终极修复】：直接用原版封装好的 convertFile 方法
-      final cross = await CrossFileConverters.convertFile(file.path, fileName);
+      // 1. 正确创建 XFile 对象
+      final xfile = cross_file.XFile(file.path);
+      
+      // 2. 将 XFile 传给原版转换器
+      final cross = await CrossFileConverters.convertXFile(xfile);
       
       crossFiles.add(cross);
       
