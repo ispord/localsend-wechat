@@ -189,6 +189,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                   await Process.run('explorer.exe', [dir]);
                 } else if (Platform.isMacOS) {
                   await Process.run('open', [dir]);
+                } else if (Platform.isAndroid) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('安卓文件存储在私有目录：$dir')));
                 }
               },
             ),
@@ -216,7 +218,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   Widget _buildImage(ChatMessage msg) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      // 使用 cacheWidth 优化性能，加载更快
       child: Image.file(
         File(msg.filePath!), 
         width: 200, 
