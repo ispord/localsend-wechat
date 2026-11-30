@@ -41,7 +41,6 @@ class ChatNotifier extends Notifier<ChatState> {
     return ChatState(messages: []);
   }
 
-  // 获取 App 专用的安全存储路径（无需申请任何权限）
   Future<Directory> _getSafeDir() async {
     if (Platform.isAndroid) {
       return await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
@@ -69,7 +68,6 @@ class ChatNotifier extends Notifier<ChatState> {
           (data) async {
             if (!isHeaderRead) {
               buffer.addAll(data);
-              // 找到 \r\n 作为头部的结束标记
               int separatorIndex = -1;
               for (int i = 0; i < buffer.length - 1; i++) {
                 if (buffer[i] == 13 && buffer[i + 1] == 10) {
@@ -96,14 +94,13 @@ class ChatNotifier extends Notifier<ChatState> {
                     receivingFile = File('${dir.path}/$fileName');
                     fileSink = receivingFile!.openWrite();
 
-                    // 处理头部的残余字节
                     final remainingData = buffer.sublist(separatorIndex + 2);
                     if (remainingData.isNotEmpty) {
                       fileSink!.add(remainingData);
                       receivedBytes += remainingData.length;
                     }
 
-                    // 先在 UI 上推入气泡，此时还在接收，UI会先显示文件名
+                    // 这里只推入，让 UI 刷新进度/文字
                     addMessage(ChatMessage(
                       text: '[文件] $fileName',
                       isMe: false,
@@ -119,14 +116,13 @@ class ChatNotifier extends Notifier<ChatState> {
               if (fileSink != null) {
                 fileSink!.add(data);
                 receivedBytes += data.length;
-                // 接收完毕
                 if (receivedBytes >= totalBytes) {
                   await fileSink!.flush();
                   await fileSink!.close();
                   fileSink = null;
                   receivingFile = null;
                   
-                  // 触发 UI 重新渲染，让图片/视频缩略图真正显示出来
+                  // 关键：强制界面重建
                   state = ChatState(messages: [...state.messages]);
                   client.destroy();
                 }
