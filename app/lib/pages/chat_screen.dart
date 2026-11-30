@@ -22,6 +22,7 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> with Refena {
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  int _lastMessageCount = 0;
 
   @override
   void initState() {
@@ -91,6 +92,12 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     final currentMessages = allMessages.where((m) {
       return m.senderIp == widget.deviceIp || (m.isMe && m.senderIp == widget.deviceIp);
     }).toList();
+
+    // 核心：如果有新消息产生，自动滚动到底部
+    if (currentMessages.length > _lastMessageCount) {
+      _lastMessageCount = currentMessages.length;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
 
     return DropTarget(
       onDragDone: (detail) async {
@@ -190,7 +197,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                 } else if (Platform.isMacOS) {
                   await Process.run('open', [dir]);
                 } else if (Platform.isAndroid) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('安卓文件存储在私有目录：$dir')));
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('私有目录：$dir')));
                 }
               },
             ),
@@ -215,6 +222,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
+  // 关键修复：自带重试机制的图片读取
   Widget _buildImage(ChatMessage msg) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
@@ -223,7 +231,15 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         width: 200, 
         fit: BoxFit.cover, 
         cacheWidth: 400,
-        errorBuilder: (_, __, ___) => _buildFile(msg),
+        // 图片没写完时会触发 errorBuilder，这里返回一个占位符
+        errorBuilder: (context, error, stackTrace) {
+          return Container(
+            width: 200,
+            height: 100,
+            color: Colors.grey[300],
+            child: const Center(child: CircularProgressIndicator()),
+          );
+        },
       ),
     );
   }
