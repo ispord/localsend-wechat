@@ -43,7 +43,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     _scrollToBottom();
   }
 
-  // 统一的发文件逻辑（支持点选和拖拽）
   void _sendFiles(List<File> files) async {
     if (files.isEmpty) return;
 
@@ -56,28 +55,27 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
     final List<CrossFile> crossFiles = [];
     for (var file in files) {
-      final cross = await CrossFileConverters.convertXFile(XFile(file.path));
+      // 【修复点】：直接传入文件路径，让原版底层自己去 new XFile
+      final cross = await CrossFileConverters.convertXFile(file.path);
       crossFiles.add(cross);
       
-      // 本地聊天界面先显示气泡
       ref.notifier(chatProvider).addMessage(
         ChatMessage(
           text: '[文件] ${file.uri.pathSegments.last}',
           isMe: true,
           senderIp: widget.deviceIp,
           isFile: true,
-          filePath: file.path, // 本地直接显示原路径
+          filePath: file.path,
         )
       );
     }
     _scrollToBottom();
 
     try {
-      // 借用原版底层极速传输！
       await ref.notifier(sendProvider).startSession(
         target: targetDevice,
         files: crossFiles,
-        background: true, // true 表示静默后台传输，不弹原版弹窗
+        background: true,
       );
     } catch (e) {
       debugPrint("底层发送失败: $e");
@@ -88,7 +86,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     try {
       final result = await plugin.FilePicker.pickFiles(allowMultiple: true);
       if (result == null || result.files.isEmpty) return;
-      
       final files = result.files.map((f) => File(f.path!)).toList();
       _sendFiles(files);
     } catch (e) {
@@ -127,17 +124,13 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
     return DropTarget(
       onDragDone: (detail) async {
-        // 拖拽进入窗口
         if (detail.files.isNotEmpty) {
           final files = detail.files.map((xfile) => File(xfile.path)).toList();
           _sendFiles(files);
         }
       },
       child: Scaffold(
-        appBar: AppBar(
-          title: Text(widget.deviceName),
-          centerTitle: true,
-        ),
+        appBar: AppBar(title: Text(widget.deviceName), centerTitle: true),
         body: Column(
           children: [
             Expanded(
@@ -154,18 +147,13 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                     alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
                     child: Container(
                       margin: const EdgeInsets.only(bottom: 12),
-                      // 去掉文字的背景色，只留图片/视频的圆角
                       padding: msg.isFile ? const EdgeInsets.all(2) : const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                       decoration: BoxDecoration(
                         color: msg.isFile ? (msg.isMe ? Colors.green[400] : Colors.grey[200]) : Colors.transparent,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: msg.isFile && msg.filePath != null
-                          ? (isImg
-                              ? _buildImage(msg)
-                              : isVid
-                                  ? _buildVideo(msg)
-                                  : _buildFile(msg))
+                          ? (isImg ? _buildImage(msg) : isVid ? _buildVideo(msg) : _buildFile(msg))
                           : _buildText(msg),
                     ),
                   );
@@ -190,10 +178,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                     Expanded(
                       child: TextField(
                         controller: _controller,
-                        decoration: const InputDecoration(
-                          hintText: '输入消息...',
-                          border: InputBorder.none,
-                        ),
+                        decoration: const InputDecoration(hintText: '输入消息...', border: InputBorder.none),
                         onSubmitted: (_) => _sendMessage(),
                       ),
                     ),
@@ -214,33 +199,22 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   Widget _buildText(ChatMessage msg) {
     return Text(
       msg.text,
-      style: TextStyle(
-        color: msg.isMe ? Colors.green[700] : Colors.black87,
-        fontSize: 16,
-      ),
+      style: TextStyle(color: msg.isMe ? Colors.green[700] : Colors.black87, fontSize: 16),
     );
   }
 
   Widget _buildImage(ChatMessage msg) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: Image.file(
-        File(msg.filePath!),
-        width: 200,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _buildFile(msg),
-      ),
+      child: Image.file(File(msg.filePath!), width: 200, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _buildFile(msg)),
     );
   }
 
   Widget _buildVideo(ChatMessage msg) {
     return GestureDetector(
-      onTap: () {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayerPage(videoPath: msg.filePath!)));
-      },
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayerPage(videoPath: msg.filePath!))),
       child: Container(
-        width: 200,
-        height: 120,
+        width: 200, height: 120,
         decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
         child: const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 50)),
       ),
@@ -260,11 +234,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
           Flexible(
             child: Text(
               msg.text,
-              style: TextStyle(
-                color: msg.isMe ? Colors.white : Colors.black87,
-                fontSize: 16,
-                decoration: TextDecoration.underline,
-              ),
+              style: TextStyle(color: msg.isMe ? Colors.white : Colors.black87, fontSize: 16, decoration: TextDecoration.underline),
             ),
           ),
         ],
