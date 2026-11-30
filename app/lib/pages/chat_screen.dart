@@ -1,15 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:cross_file/cross_file.dart' as cross_file; // 引入正确的包并重命名
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
-import 'package:localsend_app/model/cross_file.dart';
+import 'package:flutter/services.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
-import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
-import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:open_file/open_file.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:video_player/video_player.dart';
 
@@ -36,7 +33,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   void _sendMessage() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-
     _controller.clear();
     try {
       await ref.notifier(chatProvider).sendMessage(widget.deviceIp, text);
@@ -46,47 +42,15 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
   void _sendFiles(List<File> files) async {
     if (files.isEmpty) return;
-
-    final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
-    final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
-    if (targetDevice == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('设备已离线')));
-      return;
-    }
-
-    final List<CrossFile> crossFiles = [];
     for (var file in files) {
       final fileName = file.uri.pathSegments.last;
-
-      // 1. 正确创建 XFile 对象
-      final xfile = cross_file.XFile(file.path);
-      
-      // 2. 将 XFile 传给原版转换器
-      final cross = await CrossFileConverters.convertXFile(xfile);
-      
-      crossFiles.add(cross);
-      
-      ref.notifier(chatProvider).addMessage(
-        ChatMessage(
-          text: '[文件] $fileName',
-          isMe: true,
-          senderIp: widget.deviceIp,
-          isFile: true,
-          filePath: file.path,
-        )
-      );
+      try {
+        await ref.notifier(chatProvider).sendFile(widget.deviceIp, fileName, file.path);
+      } catch (e) {
+        debugPrint("发送失败: $e");
+      }
     }
     _scrollToBottom();
-
-    try {
-      await ref.notifier(sendProvider).startSession(
-        target: targetDevice,
-        files: crossFiles,
-        background: true,
-      );
-    } catch (e) {
-      debugPrint("底层发送失败: $e");
-    }
   }
 
   void _pickAndSendFile() async {
@@ -96,7 +60,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
       final files = result.files.map((f) => File(f.path!)).toList();
       _sendFiles(files);
     } catch (e) {
-      debugPrint("选择文件失败: $e");
+      debugPrint("选择失败: $e");
     }
   }
 
@@ -152,16 +116,20 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
                   return Align(
                     alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: msg.isFile ? const EdgeInsets.all(2) : const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: msg.isFile ? (msg.isMe ? Colors.green[400] : Colors.grey[200]) : Colors.transparent,
-                        borderRadius: BorderRadius.circular(12),
+                    child: GestureDetector(
+                      onLongPress: () => _showContextMenu(context, msg),
+                      onSecondaryTap: () => _showContextMenu(context, msg), // Windows右键
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: msg.isFile ? const EdgeInsets.all(2) : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: msg.isFile ? (msg.isMe ? Colors.green[400] : Colors.grey[200]) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: msg.isFile && msg.filePath != null
+                            ? (isImg ? _buildImage(msg) : isVid ? _buildVideo(msg, isMe: msg.isMe) : _buildFile(msg))
+                            : _buildText(msg),
                       ),
-                      child: msg.isFile && msg.filePath != null
-                          ? (isImg ? _buildImage(msg) : isVid ? _buildVideo(msg) : _buildFile(msg))
-                          : _buildText(msg),
                     ),
                   );
                 },
@@ -203,6 +171,43 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
+  // 右键/长按 菜单
+  void _showContextMenu(BuildContext context, ChatMessage msg) {
+    if (!msg.isFile || msg.filePath == null) return;
+    
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.folder_open),
+              title: const Text('打开所在文件夹'),
+              onTap: () async {
+                Navigator.pop(context);
+                final dir = File(msg.filePath!).parent.path;
+                if (Platform.isWindows) {
+                  await Process.run('explorer.exe', [dir]);
+                } else if (Platform.isMacOS) {
+                  await Process.run('open', [dir]);
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: const Text('复制文件路径'),
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: msg.filePath!));
+                Navigator.pop(context);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildText(ChatMessage msg) {
     return Text(
       msg.text,
@@ -217,13 +222,33 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  Widget _buildVideo(ChatMessage msg) {
+  // 带真实缩略图的视频组件
+  Widget _buildVideo(ChatMessage msg, {required bool isMe}) {
     return GestureDetector(
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayerPage(videoPath: msg.filePath!))),
-      child: Container(
-        width: 200, height: 120,
-        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
-        child: const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 50)),
+      onTap: () {
+        Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayerPage(videoPath: msg.filePath!)));
+      },
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 200,
+          height: 120,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // 使用视频的第一帧作为缩略图
+              VideoThumbnail(videoPath: msg.filePath!),
+              // 半透明遮罩
+              Container(
+                width: 200,
+                height: 120,
+                color: Colors.black26,
+              ),
+              // 播放按钮
+              const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -231,7 +256,13 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   Widget _buildFile(ChatMessage msg) {
     return InkWell(
       onTap: () async {
-        if (msg.filePath != null) await OpenFile.open(msg.filePath!);
+        if (msg.filePath != null) {
+          try {
+            await OpenFile.open(msg.filePath!);
+          } catch (e) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开文件: $e')));
+          }
+        }
       },
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -247,6 +278,52 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         ],
       ),
     );
+  }
+}
+
+// 辅助组件：用于生成视频缩略图
+class VideoThumbnail extends StatefulWidget {
+  final String videoPath;
+  const VideoThumbnail({super.key, required this.videoPath});
+
+  @override
+  State<VideoThumbnail> createState() => _VideoThumbnailState();
+}
+
+class _VideoThumbnailState extends State<VideoThumbnail> {
+  VideoPlayerController? _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    if (File(widget.videoPath).existsSync()) {
+      _controller = VideoPlayerController.file(File(widget.videoPath))
+        ..initialize().then((_) {
+          setState(() {});
+          _controller?.pause(); // 暂停在第一帧
+        });
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_controller != null && _controller!.value.isInitialized) {
+      return FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: _controller!.value.size.width,
+          height: _controller!.value.size.height,
+          child: VideoPlayer(_controller!),
+        ),
+      );
+    }
+    return const Center(child: CircularProgressIndicator(color: Colors.white));
   }
 }
 
