@@ -56,7 +56,7 @@ class SendTab extends StatelessWidget {
                 leading: const Icon(Icons.chat),
                 title: const Text('发送文字消息'),
                 onTap: () {
-                  Navigator.pop(bc);
+                  Navigator.pop(bc); // 关闭弹窗
                   Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -70,12 +70,24 @@ class SendTab extends StatelessWidget {
               ),
               ListTile(
                 leading: const Icon(Icons.file_copy),
-                title: const Text('发送文件/图片 (开发中)'),
+                title: const Text('发送文件/图片'),
                 onTap: () {
-                  Navigator.pop(bc);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('此功能正在对接原版底层...')),
-                  );
+                  Navigator.pop(bc); // 关闭弹窗
+                  // 跳转到聊天界面
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => ChatScreen(
+                        deviceName: device.alias ?? '未知设备',
+                        deviceIp: device.ip ?? '',
+                      ),
+                    ),
+                  ).then((_) {
+                    // 提示用户去点“+”号发文件
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('已进入聊天界面，请点击下方“+”号选择文件')),
+                    );
+                  });
                 },
               ),
             ],
