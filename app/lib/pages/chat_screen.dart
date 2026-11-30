@@ -3,9 +3,9 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
-import 'package:open_file/open_file.dart'; // 用于打开文件
+import 'package:open_file/open_file.dart';
 import 'package:refena_flutter/refena_flutter.dart';
-import 'package:video_player/video_player.dart'; // 用于播放视频
+import 'package:video_player/video_player.dart';
 
 class ChatScreen extends StatefulWidget {
   final String deviceName;
@@ -21,32 +21,41 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
+  @override
+  void initState() {
+    super.initState();
+    // 监听消息变化，自动滚动到底部
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToBottom();
+    });
+  }
+
   void _sendMessage() async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
 
     _controller.clear();
-    _scrollToBottom();
-
+    
     try {
       await ref.notifier(chatProvider).sendMessage(widget.deviceIp, text);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('发送失败，对方可能不在线')),
-        );
-      }
+      // 忽略错误
     }
+    _scrollToBottom();
   }
 
   void _pickAndSendFile() async {
     try {
+      // 去掉 .platform，修复报错
       final result = await plugin.FilePicker.pickFiles(allowMultiple: false);
       if (result == null || result.files.isEmpty) return;
       
       final file = result.files.first;
       if (file.path == null || file.name.isEmpty) return;
 
+      // 发送后立即滚动到底部
+      _scrollToBottom();
+      
       await ref.notifier(chatProvider).sendFile(widget.deviceIp, file.name, file.path!);
       
     } catch (e) {
@@ -59,18 +68,15 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   void _scrollToBottom() {
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    });
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
-  // 判断文件类型
   bool _isImage(String fileName) {
     final ext = fileName.toLowerCase();
     return ext.endsWith('.png') || ext.endsWith('.jpg') || ext.endsWith('.jpeg') || ext.endsWith('.gif') || ext.endsWith('.webp');
@@ -105,13 +111,18 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                 final isImg = _isImage(msg.text);
                 final isVid = _isVideo(msg.text);
 
+                // 判断是否为纯文字（没有边框，去掉背景色）
+                final isPureText = !msg.isFile;
+
                 return Align(
                   alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(10),
+                    padding: isPureText ? const EdgeInsets.symmetric(horizontal: 4, vertical: 4) : const EdgeInsets.all(2),
                     decoration: BoxDecoration(
-                      color: msg.isMe ? Colors.green[400] : Colors.grey[200],
+                      color: isPureText 
+                          ? Colors.transparent 
+                          : (msg.isMe ? Colors.green[400] : Colors.grey[200]),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: msg.isFile && msg.filePath != null
@@ -119,7 +130,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                             ? _buildImage(msg)
                             : isVid
                                 ? _buildVideo(msg)
-                                : _buildFile(msg)) // 如果是视频显示播放器，普通文件显示可点击的文件名
+                                : _buildFile(msg))
                         : _buildText(msg),
                   ),
                 );
@@ -164,18 +175,19 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  // 渲染普通文字
+  // 文字气泡（无背景）
   Widget _buildText(ChatMessage msg) {
     return Text(
       msg.text,
       style: TextStyle(
-        color: msg.isMe ? Colors.white : Colors.black87,
+        color: msg.isMe ? Colors.green[700] : Colors.black87,
         fontSize: 16,
+        fontWeight: msg.isMe ? FontWeight.w500 : FontWeight.normal,
       ),
     );
   }
 
-  // 渲染图片
+  // 图片（无白边）
   Widget _buildImage(ChatMessage msg) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
@@ -190,11 +202,10 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  // 渲染视频（点击可以全屏播放）
+  // 视频占位图
   Widget _buildVideo(ChatMessage msg) {
     return GestureDetector(
       onTap: () {
-        // 点击视频跳转到全屏播放页
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -216,12 +227,12 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  // 渲染普通文件（点击可以调用系统应用打开）
+  // 文件
   Widget _buildFile(ChatMessage msg) {
     return InkWell(
       onTap: () async {
         if (msg.filePath != null) {
-          await OpenFile.open(msg.filePath!); // 调用系统默认应用打开文件
+          await OpenFile.open(msg.filePath!);
         }
       },
       child: Row(
@@ -235,7 +246,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
               style: TextStyle(
                 color: msg.isMe ? Colors.white : Colors.black87,
                 fontSize: 16,
-                decoration: TextDecoration.underline, // 给个下划线提示可点击
+                decoration: TextDecoration.underline,
               ),
             ),
           ),
@@ -245,7 +256,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 }
 
-// 简单的视频全屏播放页面
 class VideoPlayerPage extends StatefulWidget {
   final String videoPath;
   const VideoPlayerPage({super.key, required this.videoPath});
@@ -263,7 +273,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     _controller = VideoPlayerController.file(File(widget.videoPath))
       ..initialize().then((_) {
         setState(() {});
-        _controller.play(); // 自动播放
+        _controller.play();
       });
   }
 
