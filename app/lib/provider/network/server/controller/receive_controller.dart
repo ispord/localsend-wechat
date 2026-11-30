@@ -9,7 +9,6 @@ import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/receive_page.dart';
-import 'package:localsend_app/provider/chat_provider.dart'; // <--- 引入
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
@@ -280,17 +279,6 @@ class ReceiveController {
             errorMessage: null,
           ),
         ),
-      );
-
-      // 【核心修改：正确使用了 notifier】
-      server.ref.notifier(chatProvider).addMessage(
-        ChatMessage(
-          text: '[文件] ${receivingFile.desiredName}',
-          isMe: false,
-          senderIp: receiveState.sender.ip ?? '',
-          isFile: true,
-          filePath: filePath, 
-        )
       );
 
       await server.ref
