@@ -4,10 +4,10 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
-import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/util/native/cross_file_converters.dart'; // 引入原版转换器
 import 'package:open_file/open_file.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:video_player/video_player.dart';
@@ -55,21 +55,10 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
     final List<CrossFile> crossFiles = [];
     for (var file in files) {
-      final fileStat = await file.stat();
       final fileName = file.uri.pathSegments.last;
 
-      // 【终极修复】：手动 new CrossFile，补齐所有必填参数
-      final cross = CrossFile(
-        name: fileName,
-        size: fileStat.size,
-        fileType: FileType.fromName(fileName), // 根据文件名后缀自动推断类型
-        path: file.path,
-        lastModified: fileStat.modified,
-        lastAccessed: fileStat.accessed,
-        thumbnail: null, // 必填参数，传 null 即可
-        asset: null,     // 必填参数，传 null
-        bytes: null,     // 必填参数，传 null
-      );
+      // 【终极修复】：直接用原版封装好的 convertFile 方法
+      final cross = await CrossFileConverters.convertFile(file.path, fileName);
       
       crossFiles.add(cross);
       
