@@ -1,10 +1,8 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
 import 'package:localsend_app/provider/chat_provider.dart';
-import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
-import 'package:localsend_app/provider/network/send_provider.dart';
-import 'package:localsend_app/util/native/cross_file_converters.dart';
-import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -39,53 +37,23 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     }
   }
 
-  // 核心修复：调用原版文件选择，并直接弹出原版发送进度条
   void _pickAndSendFile() async {
-    // 1. 获取当前对应的设备
-    final devices = ref.read(nearbyDevicesProvider.select((s) => s.devices)).values.toList();
-    final targetDevice = devices.where((d) => d.ip == widget.deviceIp).firstOrNull;
+    try {
+      final result = await plugin.FilePicker.platform.pickFiles(allowMultiple: false);
+      if (result == null || result.files.isEmpty) return;
+      
+      final file = result.files.first;
+      if (file.path == null || file.name.isEmpty) return;
 
-    if (targetDevice == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('设备已离线，无法发送文件')),
-      );
-      return;
-    }
-
-    // 2. 弹出原版的文件选择菜单
-    final options = FilePickerOption.getOptionsForPlatform();
-    showModalBottomSheet(
-      context: context,
-      builder: (context) {
-        return SafeArea(
-          child: Wrap(
-            children: options.map((option) {
-              return ListTile(
-                leading: Icon(option.icon),
-                title: Text(option.label),
-                onTap: () async {
-                  Navigator.pop(context); // 关闭菜单
-
-                  // 调用原版的文件选择器
-                  final files = await pickFilesFromSystem(context: context, option: option);
-                  if (files.isEmpty) return;
-
-                  // 转换格式
-                  final crossFiles = await Future.wait(files.map((f) => CrossFileConverters.convertXFile(f)));
-                  
-                  // 调用原版传输引擎（会弹出原版进度条）
-                  await ref.notifier(sendProvider).startSession(
-                    target: targetDevice,
-                    files: crossFiles,
-                    background: false,
-                  );
-                },
-              );
-            }).toList(),
-          ),
+      await ref.notifier(chatProvider).sendFile(widget.deviceIp, file.name, file.path!);
+      
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('文件发送失败: $e')),
         );
-      },
-    );
+      }
+    }
   }
 
   void _scrollToBottom() {
@@ -98,6 +66,12 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         );
       }
     });
+  }
+
+  // 辅助函数：判断是不是图片
+  bool _isImage(String fileName) {
+    final ext = fileName.toLowerCase();
+    return ext.endsWith('.png') || ext.endsWith('.jpg') || ext.endsWith('.jpeg') || ext.endsWith('.gif') || ext.endsWith('.webp');
   }
 
   @override
@@ -121,33 +95,31 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
               itemCount: currentMessages.length,
               itemBuilder: (context, index) {
                 final msg = currentMessages[index];
+                final isImg = _isImage(msg.text);
+
                 return Align(
                   alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
                       color: msg.isMe ? Colors.green[400] : Colors.grey[200],
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (msg.isFile) ...[
-                          Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.grey[600], size: 20),
-                          const SizedBox(width: 8),
-                        ],
-                        Flexible(
-                          child: Text(
-                            msg.text,
-                            style: TextStyle(
-                              color: msg.isMe ? Colors.white : Colors.black87,
-                              fontSize: 16,
+                    // 如果是图片，并且本地有文件路径，直接显示图片
+                    child: msg.isFile && isImg && msg.filePath != null
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.file(
+                              File(msg.filePath!),
+                              width: 200,
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) {
+                                return _buildFileIcon(msg); // 如果加载失败，退回显示文件名
+                              },
                             ),
-                          ),
-                        ),
-                      ],
-                    ),
+                          )
+                        : _buildFileIcon(msg), // 不是图片或者是普通文字，显示文件名或文字
                   ),
                 );
               },
@@ -188,6 +160,28 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
           ),
         ],
       ),
+    );
+  }
+
+  // 渲染普通文件（带图标）
+  Widget _buildFileIcon(ChatMessage msg) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (msg.isFile) ...[
+          Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.grey[600], size: 20),
+          const SizedBox(width: 8),
+        ],
+        Flexible(
+          child: Text(
+            msg.text,
+            style: TextStyle(
+              color: msg.isMe ? Colors.white : Colors.black87,
+              fontSize: 16,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
