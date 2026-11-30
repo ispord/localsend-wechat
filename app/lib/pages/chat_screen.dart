@@ -1,4 +1,4 @@
-、import 'dart:async';
+import 'dart:async';
 import 'dart:io';
 import 'package:cross_file/cross_file.dart' as cross_file; // 引入正确的包并重命名
 import 'package:desktop_drop/desktop_drop.dart';
