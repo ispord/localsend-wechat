@@ -5,7 +5,6 @@ import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_app/widget/list_tile/device_list_tile.dart';
 import 'package:localsend_app/widget/list_tile/device_placeholder_list_tile.dart';
 import 'package:refena_flutter/refena_flutter.dart';
-import 'package:localsend_isolates/model/device.dart';
 
 class SendTab extends StatelessWidget {
   const SendTab({super.key});
@@ -35,65 +34,22 @@ class SendTab extends StatelessWidget {
             child: DeviceListTile(
               device: device,
               isFavorite: false,
+              // 核心修改：去掉弹窗，点击直接跳转聊天
               onTap: () {
-                _showActionSheet(context, device);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => ChatScreen(
+                      deviceName: device.alias ?? '未知设备',
+                      deviceIp: device.ip ?? '',
+                    ),
+                  ),
+                );
               },
             ),
           );
         }),
       ],
-    );
-  }
-
-  void _showActionSheet(BuildContext context, Device device) {
-    showModalBottomSheet(
-      context: context,
-      builder: (BuildContext bc) {
-        return SafeArea(
-          child: Wrap(
-            children: <Widget>[
-              ListTile(
-                leading: const Icon(Icons.chat),
-                title: const Text('发送文字消息'),
-                onTap: () {
-                  Navigator.pop(bc); // 关闭弹窗
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => ChatScreen(
-                        deviceName: device.alias ?? '未知设备',
-                        deviceIp: device.ip ?? '',
-                      ),
-                    ),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.file_copy),
-                title: const Text('发送文件/图片'),
-                onTap: () {
-                  Navigator.pop(bc); // 关闭弹窗
-                  // 跳转到聊天界面
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => ChatScreen(
-                        deviceName: device.alias ?? '未知设备',
-                        deviceIp: device.ip ?? '',
-                      ),
-                    ),
-                  ).then((_) {
-                    // 提示用户去点“+”号发文件
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('已进入聊天界面，请点击下方“+”号选择文件')),
-                    );
-                  });
-                },
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }
