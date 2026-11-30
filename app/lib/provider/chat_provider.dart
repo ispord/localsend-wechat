@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -11,7 +12,7 @@ class ChatMessage {
   final DateTime timestamp;
   final String senderIp;
   final bool isFile;
-  final String? filePath; // <--- 关键点：必须有这个字段
+  final String? filePath;
 
   ChatMessage({
     required this.text,
@@ -34,7 +35,6 @@ final chatProvider = NotifierProvider<ChatNotifier, ChatState>((ref) {
 
 class ChatNotifier extends Notifier<ChatState> {
   ServerSocket? _serverSocket;
-  StreamSubscription? _serverSubscription;
 
   @override
   ChatState init() {
@@ -47,53 +47,79 @@ class ChatNotifier extends Notifier<ChatState> {
       _serverSocket = await ServerSocket.bind(InternetAddress.anyIPv4, 8080);
       debugPrint("全局监听端口 8080 启动成功");
       
-      _serverSubscription = _serverSocket!.listen((Socket client) async {
+      _serverSocket!.listen((Socket client) async {
         final clientIp = client.remoteAddress.address;
-        List<int> buffer = [];
+        
+        // 解析协议：如果是文本，第一行是 TEXT:xxx
+        // 如果是文件，第一行是 FILE:文件名|大小
+        String header = "";
+        bool isHeaderRead = false;
+        File? receivingFile;
+        int receivedBytes = 0;
+        int totalBytes = 0;
 
         client.listen(
-          (data) {
-            buffer.addAll(data);
-            if (data.contains(13)) { // 13 是回车符
-              final text = utf8.decode(buffer, allowMalformed: true).trim();
-              if (text.startsWith('TEXT:')) {
-                addMessage(ChatMessage(text: text.substring(5), isMe: false, senderIp: clientIp));
-              } else if (text.startsWith('FILE:')) {
-                final parts = text.substring(5).split('|');
-                if (parts.length == 2) {
-                  final fileName = parts[0];
-                  final base64Data = parts[1];
-                  _saveFile(clientIp, fileName, base64Data);
+          (data) async {
+            if (!isHeaderRead) {
+              // 读取数据，判断是否是第一行
+              final str = utf8.decode(data, allowMalformed: true);
+              final endIndex = str.indexOf('\r\n');
+              if (endIndex != -1) {
+                header = str.substring(0, endIndex);
+                isHeaderRead = true;
+                
+                if (header.startsWith('TEXT:')) {
+                  addMessage(ChatMessage(text: header.substring(5), isMe: false, senderIp: clientIp));
+                  client.destroy();
+                } else if (header.startsWith('FILE:')) {
+                  final parts = header.substring(5).split('|');
+                  if (parts.length == 2) {
+                    final fileName = parts[0];
+                    totalBytes = int.parse(parts[1]);
+                    
+                    final dir = await getApplicationDocumentsDirectory();
+                    receivingFile = File('${dir.path}/$fileName');
+                    final sink = receivingFile!.openWrite();
+
+                    // 处理第一行之后残余的字节
+                    final remainingData = str.substring(endIndex + 2);
+                    if (remainingData.isNotEmpty) {
+                      final bytes = utf8.encode(remainingData);
+                      sink.add(bytes);
+                      receivedBytes += bytes.length;
+                    }
+
+                    // 创建气泡
+                    addMessage(ChatMessage(
+                      text: '[文件] $fileName',
+                      isMe: false,
+                      senderIp: clientIp,
+                      isFile: true,
+                      filePath: receivingFile!.path,
+                    ));
+                  }
                 }
               }
-              buffer.clear();
+            } else {
+              // 后续都是文件的数据流，直接写入文件
+              if (receivingFile != null) {
+                receivingFile!.writeAsBytesSync(data, mode: FileMode.append);
+                receivedBytes += data.length;
+                if (receivedBytes >= totalBytes) {
+                  client.destroy();
+                  receivingFile = null;
+                }
+              }
             }
           },
-          onDone: () => client.destroy(),
-          onError: (e) => debugPrint("Socket 错误: $e"),
+          onDone: () {
+            client.destroy();
+          },
+          onError: (e) => debugPrint("Socket 接收错误: $e"),
         );
       });
     } catch (e) {
       debugPrint("端口绑定失败: $e");
-    }
-  }
-
-  void _saveFile(String senderIp, String fileName, String base64Data) async {
-    try {
-      final bytes = base64Decode(base64Data);
-      final dir = await getApplicationDocumentsDirectory();
-      final file = File('${dir.path}/$fileName');
-      await file.writeAsBytes(bytes);
-      
-      addMessage(ChatMessage(
-        text: '[文件] $fileName',
-        isMe: false,
-        senderIp: senderIp,
-        isFile: true,
-        filePath: file.path,
-      ));
-    } catch (e) {
-      debugPrint("保存文件失败: $e");
     }
   }
 
@@ -107,7 +133,7 @@ class ChatNotifier extends Notifier<ChatState> {
 
     try {
       final socket = await Socket.connect(ip, 8080, timeout: const Duration(seconds: 3));
-      socket.write('TEXT:$text\r');
+      socket.write('TEXT:$text\r\n');
       await socket.flush();
       socket.destroy();
     } catch (e) {
@@ -122,11 +148,14 @@ class ChatNotifier extends Notifier<ChatState> {
 
     try {
       final file = File(filePath);
-      final bytes = await file.readAsBytes();
-      final base64Data = base64Encode(bytes);
-
+      final fileSize = await file.length();
+      
       final socket = await Socket.connect(ip, 8080, timeout: const Duration(seconds: 3));
-      socket.write('FILE:$fileName|$base64Data\r');
+      // 先发送文件头
+      socket.write('FILE:$fileName|$fileSize\r\n');
+      
+      // 以流的形式发送文件内容，不占用大量内存
+      await socket.addStream(file.openRead());
       await socket.flush();
       socket.destroy();
     } catch (e) {
@@ -137,7 +166,6 @@ class ChatNotifier extends Notifier<ChatState> {
 
   @override
   void dispose() {
-    _serverSubscription?.cancel();
     _serverSocket?.close();
     super.dispose();
   }
