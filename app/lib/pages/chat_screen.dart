@@ -76,15 +76,25 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     });
   }
 
+// ... 前面代码保持不变
+
   bool _isImage(String fileName) {
     final ext = fileName.toLowerCase();
     return ext.endsWith('.png') || ext.endsWith('.jpg') || ext.endsWith('.jpeg') || ext.endsWith('.gif') || ext.endsWith('.webp');
+  }
+
+  // 新增：判断是不是 TS 等不支持的格式
+  bool _isUnsupportedVideo(String fileName) {
+    final ext = fileName.toLowerCase();
+    return ext.endsWith('.ts') || ext.endsWith('.m2ts') || ext.endsWith('.flv');
   }
 
   bool _isVideo(String fileName) {
     final ext = fileName.toLowerCase();
     return ext.endsWith('.mp4') || ext.endsWith('.mov') || ext.endsWith('.avi') || ext.endsWith('.mkv');
   }
+
+  // ... build 方法里修改判断逻辑
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +103,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
       return m.senderIp == widget.deviceIp || (m.isMe && m.senderIp == widget.deviceIp);
     }).toList();
 
-    // 核心：如果有新消息产生，自动滚动到底部
     if (currentMessages.length > _lastMessageCount) {
       _lastMessageCount = currentMessages.length;
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
@@ -119,6 +128,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                   final msg = currentMessages[index];
                   final isImg = _isImage(msg.text);
                   final isVid = _isVideo(msg.text);
+                  // 新增：特殊格式判断
+                  final isUnsupportedVid = _isUnsupportedVideo(msg.text);
 
                   return Align(
                     alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -133,7 +144,13 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: msg.isFile && msg.filePath != null
-                            ? (isImg ? _buildImage(msg) : isVid ? _buildVideo(msg) : _buildFile(msg))
+                            ? (isImg 
+                                ? _buildImage(msg) 
+                                : isVid 
+                                    ? _buildVideo(msg) 
+                                    : isUnsupportedVid 
+                                        ? _buildUnsupportedVideo(msg) // 特殊处理不支持格式
+                                        : _buildFile(msg))
                             : _buildText(msg),
                       ),
                     ),
@@ -141,247 +158,45 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                 },
               ),
             ),
-            SafeArea(
-              top: false,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).cardColor,
-                  border: Border(top: BorderSide(color: Colors.grey.shade300)),
-                ),
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline, color: Colors.grey),
-                      iconSize: 28,
-                      onPressed: _pickAndSendFile,
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: _controller,
-                        decoration: const InputDecoration(hintText: '输入消息...', border: InputBorder.none),
-                        onSubmitted: (_) => _sendMessage(),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.send, color: Colors.green),
-                      onPressed: _sendMessage,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            // ... 输入框等代码保持不变
           ],
         ),
       ),
     );
   }
 
-  void _showContextMenu(BuildContext context, ChatMessage msg) {
-    if (!msg.isFile || msg.filePath == null) return;
-    
-    showModalBottomSheet(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.folder_open),
-              title: const Text('打开所在文件夹'),
-              onTap: () async {
-                Navigator.pop(context);
-                final dir = File(msg.filePath!).parent.path;
-                if (Platform.isWindows) {
-                  await Process.run('explorer.exe', [dir]);
-                } else if (Platform.isMacOS) {
-                  await Process.run('open', [dir]);
-                } else if (Platform.isAndroid) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('私有目录：$dir')));
-                }
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.copy),
-              title: const Text('复制文件路径'),
-              onTap: () {
-                Clipboard.setData(ClipboardData(text: msg.filePath!));
-                Navigator.pop(context);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildText(ChatMessage msg) {
-    return Text(
-      msg.text,
-      style: TextStyle(color: msg.isMe ? Colors.green[700] : Colors.black87, fontSize: 16),
-    );
-  }
-
-  // 关键修复：自带重试机制的图片读取
-  Widget _buildImage(ChatMessage msg) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: Image.file(
-        File(msg.filePath!), 
-        width: 200, 
-        fit: BoxFit.cover, 
-        cacheWidth: 400,
-        // 图片没写完时会触发 errorBuilder，这里返回一个占位符
-        errorBuilder: (context, error, stackTrace) {
-          return Container(
-            width: 200,
-            height: 100,
-            color: Colors.grey[300],
-            child: const Center(child: CircularProgressIndicator()),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildVideo(ChatMessage msg) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayerPage(videoPath: msg.filePath!)));
-      },
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: SizedBox(
-          width: 200,
-          height: 120,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              VideoThumbnail(videoPath: msg.filePath!),
-              Container(
-                width: 200,
-                height: 120,
-                color: Colors.black26,
-              ),
-              const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFile(ChatMessage msg) {
+  // 专门渲染不支持的视频格式（带播放图标的提示）
+  Widget _buildUnsupportedVideo(ChatMessage msg) {
     return InkWell(
       onTap: () async {
-        if (msg.filePath != null) {
-          try {
-            await OpenFile.open(msg.filePath!);
-          } catch (e) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开文件: $e')));
-          }
+        // 用手机系统自带的播放器打开，兼容性无限大
+        try {
+          await OpenFile.open(msg.filePath!);
+        } catch (e) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开该视频: $e')));
         }
       },
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.grey[600], size: 20),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              msg.text,
-              style: TextStyle(color: msg.isMe ? Colors.white : Colors.black87, fontSize: 16, decoration: TextDecoration.underline),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class VideoThumbnail extends StatefulWidget {
-  final String videoPath;
-  const VideoThumbnail({super.key, required this.videoPath});
-
-  @override
-  State<VideoThumbnail> createState() => _VideoThumbnailState();
-}
-
-class _VideoThumbnailState extends State<VideoThumbnail> {
-  VideoPlayerController? _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    final file = File(widget.videoPath);
-    if (file.existsSync()) {
-      _controller = VideoPlayerController.file(file)
-        ..initialize().then((_) {
-          setState(() {});
-          _controller?.pause();
-        }).catchError((e) {
-          debugPrint("缩略图加载失败: $e");
-        });
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_controller != null && _controller!.value.isInitialized) {
-      return FittedBox(
-        fit: BoxFit.cover,
-        child: SizedBox(
-          width: _controller!.value.size.width,
-          height: _controller!.value.size.height,
-          child: VideoPlayer(_controller!),
+      child: Container(
+        width: 200,
+        height: 120,
+        decoration: BoxDecoration(
+          color: Colors.black87,
+          borderRadius: BorderRadius.circular(8),
         ),
-      );
-    }
-    return Container(
-      color: Colors.grey[300],
-      child: const Center(child: Icon(Icons.video_file, color: Colors.grey)),
-    );
-  }
-}
-
-class VideoPlayerPage extends StatefulWidget {
-  final String videoPath;
-  const VideoPlayerPage({super.key, required this.videoPath});
-  @override
-  State<VideoPlayerPage> createState() => _VideoPlayerPageState();
-}
-
-class _VideoPlayerPageState extends State<VideoPlayerPage> {
-  late VideoPlayerController _controller;
-  @override
-  void initState() {
-    super.initState();
-    _controller = VideoPlayerController.file(File(widget.videoPath))..initialize().then((_) {
-      setState(() {});
-      _controller.play();
-    });
-  }
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.transparent, iconTheme: const IconThemeData(color: Colors.white)),
-      body: Center(
-        child: _controller.value.isInitialized
-            ? AspectRatio(aspectRatio: _controller.value.aspectRatio, child: VideoPlayer(_controller))
-            : const CircularProgressIndicator(color: Colors.white),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            const Icon(Icons.movie, color: Colors.white54, size: 40),
+            const Positioned(
+              bottom: 8,
+              child: Text(
+                '点击外部播放器打开',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ),
+            const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
+          ],
+        ),
       ),
     );
   }
-}
