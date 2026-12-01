@@ -141,7 +141,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                                 ? _buildImage(msg) 
                                 : isVid 
                                     ? _buildVideo(msg) 
-                                    : _buildFileCard(msg)) // 换成漂亮的卡片
+                                    : _buildFileCard(msg)) 
                             : _buildText(msg),
                       ),
                     ),
@@ -251,7 +251,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                 return const Center(child: CircularProgressIndicator());
               },
             ),
-            // 修复：判断阈值改成 0.99
             if (msg.progress < 0.99)
               Positioned.fill(
                 child: Container(
@@ -277,7 +276,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   Widget _buildVideo(ChatMessage msg) {
     return GestureDetector(
       onTap: () async {
-        // 修复：判断阈值改成 0.99
         if (msg.progress < 0.99) return; 
         if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
           try {
@@ -299,7 +297,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
             children: [
               VideoThumbnail(videoPath: msg.filePath!),
               Container(color: Colors.black26),
-              // 修复：判断阈值改成 0.99
               if (msg.progress < 0.99)
                 Column(
                   mainAxisSize: MainAxisSize.min,
@@ -318,10 +315,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  // 新增：微信风格的优雅文件卡片
   Widget _buildFileCard(ChatMessage msg) {
     final fileName = msg.text.replaceFirst('[文件] ', '');
-    // 修复：判断阈值改成 0.99
     final isComplete = msg.progress >= 0.99;
 
     return InkWell(
@@ -379,7 +374,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                 ),
               ],
             ),
-            // 进度条
             if (!isComplete) ...[
               const SizedBox(height: 12),
               ClipRRect(
