@@ -65,14 +65,11 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   void _scrollToBottom() {
-    // 第一段：50ms 时先跳到底部（应对纯文本的快速刷新）
     Future.delayed(const Duration(milliseconds: 50), () {
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
       }
     });
-
-    // 第二段：300ms 时再次强制跳到底部（应对图片/视频渲染撑开高度后的回弹）
     Future.delayed(const Duration(milliseconds: 300), () {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
@@ -101,10 +98,9 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
       return m.senderIp == widget.deviceIp || (m.isMe && m.senderIp == widget.deviceIp);
     }).toList();
 
-    // 重点：每次列表长度变化时，强制滚动
     if (currentMessages.length > _lastMessageCount) {
       _lastMessageCount = currentMessages.length;
-      _scrollToBottom(); // 不再用 addPostFrameCallback 包装
+      _scrollToBottom();
     }
 
     return DropTarget(
@@ -135,13 +131,18 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                       onSecondaryTap: () => _showContextMenu(context, msg),
                       child: Container(
                         margin: const EdgeInsets.only(bottom: 12),
-                        padding: msg.isFile ? const EdgeInsets.all(2) : const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        // 优化：文件气泡采用类似于微信的白底卡片，文字无背景
+                        padding: msg.isFile ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
-                          color: msg.isFile ? (msg.isMe ? Colors.green[400] : Colors.grey[200]) : Colors.transparent,
+                          color: msg.isFile ? Colors.transparent : (msg.isMe ? Colors.green[400] : Colors.grey[200]),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: msg.isFile && msg.filePath != null
-                            ? (isImg ? _buildImage(msg) : isVid ? _buildVideo(msg) : _buildFile(msg))
+                            ? (isImg 
+                                ? _buildImage(msg) 
+                                : isVid 
+                                    ? _buildVideo(msg) 
+                                    : _buildFileCard(msg)) // 换成漂亮的卡片
                             : _buildText(msg),
                       ),
                     ),
@@ -224,7 +225,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   Widget _buildText(ChatMessage msg) {
     return Text(
       msg.text,
-      style: TextStyle(color: msg.isMe ? Colors.green[700] : Colors.black87, fontSize: 16),
+      style: TextStyle(color: msg.isMe ? Colors.white : Colors.black87, fontSize: 16),
     );
   }
 
@@ -234,30 +235,41 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
       child: Container(
         width: 200,
         constraints: const BoxConstraints(minHeight: 100),
-        child: FutureBuilder(
-          future: Future.delayed(const Duration(milliseconds: 200), () => File(msg.filePath!).existsSync()),
-          builder: (context, snapshot) {
-            if (snapshot.hasData && snapshot.data == true) {
-              return Image.file(
-                File(msg.filePath!),
-                width: 200,
-                fit: BoxFit.cover,
-                cacheWidth: 400,
-                errorBuilder: (_, __, ___) => const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(20),
-                    child: CircularProgressIndicator(),
+        child: Stack(
+          children: [
+            FutureBuilder(
+              future: Future.delayed(const Duration(milliseconds: 200), () => File(msg.filePath!).existsSync()),
+              builder: (context, snapshot) {
+                if (snapshot.hasData && snapshot.data == true) {
+                  return Image.file(
+                    File(msg.filePath!),
+                    width: 200,
+                    fit: BoxFit.cover,
+                    cacheWidth: 400,
+                    errorBuilder: (_, __, ___) => const Center(child: CircularProgressIndicator()),
+                  );
+                }
+                return const Center(child: CircularProgressIndicator());
+              },
+            ),
+            // 如果进度没完成，显示进度遮罩
+            if (msg.progress < 1.0)
+              Positioned.fill(
+                child: Container(
+                  color: Colors.black45,
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(value: msg.progress, color: Colors.white),
+                        const SizedBox(height: 8),
+                        Text('${(msg.progress * 100).toInt()}%', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                      ],
+                    ),
                   ),
                 ),
-              );
-            }
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(20),
-                child: CircularProgressIndicator(),
               ),
-            );
-          },
+          ],
         ),
       ),
     );
@@ -266,6 +278,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   Widget _buildVideo(ChatMessage msg) {
     return GestureDetector(
       onTap: () async {
+        if (msg.progress < 1.0) return; // 没传完不让点
         if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
           try {
             await OpenFile.open(msg.filePath!);
@@ -285,12 +298,18 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
             alignment: Alignment.center,
             children: [
               VideoThumbnail(videoPath: msg.filePath!),
-              Container(
-                width: 200,
-                height: 120,
-                color: Colors.black26,
-              ),
-              const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
+              Container(color: Colors.black26),
+              if (msg.progress < 1.0)
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(value: msg.progress, color: Colors.white),
+                    const SizedBox(height: 8),
+                    Text('${(msg.progress * 100).toInt()}%', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                  ],
+                )
+              else
+                const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
             ],
           ),
         ),
@@ -298,9 +317,14 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  Widget _buildFile(ChatMessage msg) {
+  // 新增：微信风格的优雅文件卡片
+  Widget _buildFileCard(ChatMessage msg) {
+    final fileName = msg.text.replaceFirst('[文件] ', '');
+    final isComplete = msg.progress >= 1.0;
+
     return InkWell(
       onTap: () async {
+        if (!isComplete) return;
         if (msg.filePath != null) {
           try {
             await OpenFile.open(msg.filePath!);
@@ -309,18 +333,73 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
           }
         }
       },
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.grey[600], size: 20),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              msg.text,
-              style: TextStyle(color: msg.isMe ? Colors.white : Colors.black87, fontSize: 16, decoration: TextDecoration.underline),
+      child: Container(
+        width: 240,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: msg.isMe ? Colors.green[400] : Colors.white, // 别人发的文件用白底卡片，像微信
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: [
+            if (!msg.isMe) BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2)),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.blue, size: 32),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        fileName,
+                        style: TextStyle(
+                          color: msg.isMe ? Colors.white : Colors.black87,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        isComplete ? '已发送' : '正在发送...',
+                        style: TextStyle(
+                          color: msg.isMe ? Colors.white70 : Colors.grey[500],
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
+            // 进度条（没传完的时候显示）
+            if (!isComplete) ...[
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: msg.progress,
+                  minHeight: 6,
+                  backgroundColor: msg.isMe ? Colors.white30 : Colors.grey[200],
+                  valueColor: AlwaysStoppedAnimation<Color>(msg.isMe ? Colors.white : Colors.blue),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('${(msg.progress * 100).toInt()}%', style: TextStyle(color: msg.isMe ? Colors.white : Colors.blue, fontSize: 12)),
+                  Text(msg.speed.isNotEmpty ? msg.speed : '', style: TextStyle(color: msg.isMe ? Colors.white70 : Colors.grey[500], fontSize: 12)),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
