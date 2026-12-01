@@ -27,7 +27,6 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      # 关键：在这里清理缓存，然后再打包
       - name: Clean cache
         working-directory: app
         run: flutter clean
@@ -36,10 +35,26 @@ jobs:
         working-directory: app
         run: flutter build windows --release
 
-      # 直接把你打好包的 Release 文件夹压缩上传
-      - name: Upload Release Folder
+      # 准备 Inno Setup 文件
+      - name: Prepare Inno Setup payload
+        run: |
+          New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\inno" | Out-Null
+          Copy-Item -Path "app\build\windows\x64\runner\Release\*" -Destination "${{ runner.temp }}\inno" -Recurse
+          Copy-Item -Path "app\assets\packaging\logo.ico" -Destination "${{ runner.temp }}\inno"
+          New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\inno-result" | Out-Null
+
+      # 编译 Inno Setup 安装包
+      - name: Compile installer
+        run: iscc "/DPayloadDir=${{ runner.temp }}\inno" "/DResultDir=${{ runner.temp }}\inno-result" "/DSkipSignTool" "/DSkipMsixHelper" support\scripts\compile_windows_exe-inno.iss
+
+      # 改名，加上版本号
+      - name: Rename installer
+        run: Rename-Item -Path "${{ runner.temp }}\inno-result\LSchat_Setup.exe" -NewName "LSchat-windows-x86-64.exe"
+
+      # 上传最终安装包
+      - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: windows-release-build
-          path: app\build\windows\x64\runner\Release\
+          name: windows-installer
+          path: ${{ runner.temp }}\inno-result\LSchat-windows-x86-64.exe
           if-no-files-found: error
