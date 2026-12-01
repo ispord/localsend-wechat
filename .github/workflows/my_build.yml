@@ -1,0 +1,25 @@
+name: My Windows Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.9"
+          channel: "stable"
+      - name: Build
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter clean
+          flutter build windows --release
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: LSchat-Zip
+          path: app\build\windows\x64\runner\Release\
