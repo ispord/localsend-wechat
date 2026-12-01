@@ -24,15 +24,18 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      # 加强版清理：不仅清理 flutter，还要把底层 build 文件夹彻底删掉，防止 C++ 编译残留
       - name: Clean cache
         working-directory: app
-        run: flutter clean
+        run: |
+          flutter clean
+          Remove-Item -Recurse -Force build -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force windows\flutter\ephemeral -ErrorAction SilentlyContinue
 
       - name: Compile for Windows
         working-directory: app
         run: flutter build windows --release
 
-      # 直接打包整个 Release 文件夹，没有任何改名和安装包制作
       - name: Upload Release Folder
         uses: actions/upload-artifact@v4
         with:
