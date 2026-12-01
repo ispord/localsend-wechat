@@ -67,7 +67,8 @@ android {
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            // 直接使用 debug 签名，绕过没有 keystore 的限制
+            signingConfig signingConfigs.debug
         }
         debug {
             applicationIdSuffix ".debug"
