@@ -14,7 +14,6 @@ class ChatMessage {
   final bool isFile;
   final String? filePath;
   
-  // 新增：传输进度和速度
   double progress; 
   String speed;
 
@@ -29,7 +28,6 @@ class ChatMessage {
     DateTime? timestamp,
   }) : timestamp = timestamp ?? DateTime.now();
 
-  // 用于浅拷贝更新进度
   ChatMessage copyWith({double? progress, String? speed}) {
     return ChatMessage(
       text: text,
@@ -84,7 +82,6 @@ class ChatNotifier extends Notifier<ChatState> {
         int receivedBytes = 0;
         int totalBytes = 0;
         List<int> buffer = [];
-        String msgId = ''; // 用于精确定位气泡
 
         client.listen(
           (data) async {
@@ -130,7 +127,6 @@ class ChatNotifier extends Notifier<ChatState> {
                       filePath: receivingFile!.path,
                       progress: 0.0,
                     );
-                    msgId = DateTime.now().microsecondsSinceEpoch.toString();
                     addMessage(msg);
                   }
                 }
@@ -141,16 +137,20 @@ class ChatNotifier extends Notifier<ChatState> {
                 fileSink!.add(data);
                 receivedBytes += data.length;
                 
-                // 计算接收进度
+                // 动态更新进度
                 final p = receivedBytes / totalBytes;
-                updateProgress(msgId, p);
+                if (p < 1.0) {
+                  _updateLastFileProgress(p);
+                }
 
                 if (receivedBytes >= totalBytes) {
                   await fileSink!.flush();
                   await fileSink!.close();
                   fileSink = null;
                   receivingFile = null;
-                  updateProgress(msgId, 1.0);
+                  
+                  // 【核心修复】：接收完毕，强制把进度置为 1.0，防止卡在 99%
+                  _updateLastFileProgress(1.0);
                   client.destroy();
                 }
               }
@@ -175,21 +175,13 @@ class ChatNotifier extends Notifier<ChatState> {
     state = ChatState(messages: [...state.messages, msg]);
   }
 
-  // 更新具体某条消息的进度
-  void updateProgress(String msgId, double progress) {
-    final index = state.messages.lastIndexWhere((m) => m.filePath != null && m.filePath!.contains(msgId));
-    // 临时兼容没有 id 的情况，整体刷新
-    bool changed = false;
-    final newMessages = state.messages.map((m) {
-      if (m.isFile && m.progress < 1.0 && m.isMe == false) {
-        changed = true;
-        return m.copyWith(progress: progress);
-      }
-      return m;
-    }).toList();
-    
-    if (changed) {
-      state = ChatState(messages: newMessages);
+  // 专门用来更新最近一条文件的进度
+  void _updateLastFileProgress(double progress) {
+    final index = state.messages.lastIndexWhere((m) => m.isFile && m.progress < 1.0);
+    if (index != -1) {
+      state.messages[index].progress = progress;
+      // 强制触发UI重绘
+      state = ChatState(messages: [...state.messages]);
     }
   }
 
@@ -222,24 +214,23 @@ class ChatNotifier extends Notifier<ChatState> {
       int sentBytes = 0;
       final startTime = DateTime.now().millisecondsSinceEpoch;
 
-      // 分片读取发送，计算速度和进度
       final stream = file.openRead();
       await for (final chunk in stream) {
         socket.add(chunk);
         sentBytes += chunk.length;
 
         final currentTime = DateTime.now().millisecondsSinceEpoch;
-        final elapsed = (currentTime - startTime) / 1000.0; // 秒
+        final elapsed = (currentTime - startTime) / 1000.0;
         
         if (elapsed > 0) {
-          final speed = (sentBytes / elapsed) / 1024 / 1024; // MB/s
+          final speed = (sentBytes / elapsed) / 1024 / 1024;
           final progress = sentBytes / fileSize;
           
-          // 更新本地 UI
+          // 发送时实时更新进度
           final index = state.messages.indexOf(msg);
           if (index != -1) {
             state.messages[index] = msg.copyWith(
-              progress: progress,
+              progress: progress > 1.0 ? 1.0 : progress, // 防止溢出
               speed: '${speed.toStringAsFixed(1)} MB/s',
             );
             state = ChatState(messages: [...state.messages]);
@@ -249,6 +240,14 @@ class ChatNotifier extends Notifier<ChatState> {
       
       await socket.flush();
       socket.destroy();
+
+      // 【核心修复】：发送完毕，强制把进度置为 1.0
+      final index = state.messages.indexOf(msg);
+      if (index != -1) {
+        state.messages[index] = msg.copyWith(progress: 1.0);
+        state = ChatState(messages: [...state.messages]);
+      }
+      
     } catch (e) {
       debugPrint("发送文件失败: $e");
       throw Exception("发送文件失败");
