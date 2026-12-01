@@ -28,16 +28,13 @@ jobs:
         working-directory: app
         run: flutter clean
 
-      # 强行打包，报错也接着干
-      - name: Force Build
+      - name: Build Windows
         working-directory: app
-        run: flutter build windows --release || echo "Ignoring error"
+        run: flutter build windows --release
 
-      # 不用判断路径是否存在，直接把整个 build\windows 文件夹全打上压缩包带走！
-      # 因为我们只需要 runner/Release 里面的东西，多传一点无所谓
-      - name: Upload Everything
+      - name: Upload Release
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
-          path: app\build\windows\
-          if-no-files-found: warn
+          path: app\build\windows\x64\runner\Release\
+          if-no-files-found: error
