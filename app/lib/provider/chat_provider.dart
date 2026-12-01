@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -82,6 +81,9 @@ class ChatNotifier extends Notifier<ChatState> {
         int receivedBytes = 0;
         int totalBytes = 0;
         List<int> buffer = [];
+        
+        // 记录上一次刷新的进度，防止疯狂重绘
+        double lastProgress = 0.0;
 
         client.listen(
           (data) async {
@@ -119,15 +121,14 @@ class ChatNotifier extends Notifier<ChatState> {
                       receivedBytes += remainingData.length;
                     }
 
-                    final msg = ChatMessage(
+                    addMessage(ChatMessage(
                       text: '[文件] $fileName',
                       isMe: false,
                       senderIp: clientIp,
                       isFile: true,
                       filePath: receivingFile!.path,
                       progress: 0.0,
-                    );
-                    addMessage(msg);
+                    ));
                   }
                 }
                 buffer.clear();
@@ -137,10 +138,11 @@ class ChatNotifier extends Notifier<ChatState> {
                 fileSink!.add(data);
                 receivedBytes += data.length;
                 
-                // 动态更新进度
                 final p = receivedBytes / totalBytes;
-                if (p < 1.0) {
-                  _updateLastFileProgress(p);
+                // 只有进度变动超过 1% 才去刷新 UI
+                if (p - lastProgress > 0.01 || p >= 1.0) {
+                  lastProgress = p;
+                  _updateLatestProgress(p);
                 }
 
                 if (receivedBytes >= totalBytes) {
@@ -149,8 +151,7 @@ class ChatNotifier extends Notifier<ChatState> {
                   fileSink = null;
                   receivingFile = null;
                   
-                  // 【核心修复】：接收完毕，强制把进度置为 1.0，防止卡在 99%
-                  _updateLastFileProgress(1.0);
+                  _updateLatestProgress(1.0);
                   client.destroy();
                 }
               }
@@ -175,12 +176,10 @@ class ChatNotifier extends Notifier<ChatState> {
     state = ChatState(messages: [...state.messages, msg]);
   }
 
-  // 专门用来更新最近一条文件的进度
-  void _updateLastFileProgress(double progress) {
+  void _updateLatestProgress(double progress) {
     final index = state.messages.lastIndexWhere((m) => m.isFile && m.progress < 1.0);
     if (index != -1) {
       state.messages[index].progress = progress;
-      // 强制触发UI重绘
       state = ChatState(messages: [...state.messages]);
     }
   }
@@ -213,6 +212,7 @@ class ChatNotifier extends Notifier<ChatState> {
       
       int sentBytes = 0;
       final startTime = DateTime.now().millisecondsSinceEpoch;
+      double lastProgress = 0.0;
 
       final stream = file.openRead();
       await for (final chunk in stream) {
@@ -226,22 +226,27 @@ class ChatNotifier extends Notifier<ChatState> {
           final speed = (sentBytes / elapsed) / 1024 / 1024;
           final progress = sentBytes / fileSize;
           
-          // 发送时实时更新进度
-          final index = state.messages.indexOf(msg);
-          if (index != -1) {
-            state.messages[index] = msg.copyWith(
-              progress: progress > 1.0 ? 1.0 : progress, // 防止溢出
-              speed: '${speed.toStringAsFixed(1)} MB/s',
-            );
-            state = ChatState(messages: [...state.messages]);
+          // 【核心修复】：只有进度变动超过 1% 才刷新 UI
+          if (progress - lastProgress > 0.01 || progress >= 1.0) {
+            lastProgress = progress;
+            final index = state.messages.indexOf(msg);
+            if (index != -1) {
+              state.messages[index] = msg.copyWith(
+                progress: progress > 1.0 ? 1.0 : progress,
+                speed: '${speed.toStringAsFixed(1)} MB/s',
+              );
+              state = ChatState(messages: [...state.messages]);
+            }
           }
         }
+        
+        // 【核心修复】：每传一部分，让出 CPU 1 毫秒，给 UI 渲染活路！
+        await Future.delayed(const Duration(milliseconds: 1));
       }
       
       await socket.flush();
       socket.destroy();
 
-      // 【核心修复】：发送完毕，强制把进度置为 1.0
       final index = state.messages.indexOf(msg);
       if (index != -1) {
         state.messages[index] = msg.copyWith(progress: 1.0);
