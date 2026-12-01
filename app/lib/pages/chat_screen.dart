@@ -131,7 +131,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                       onSecondaryTap: () => _showContextMenu(context, msg),
                       child: Container(
                         margin: const EdgeInsets.only(bottom: 12),
-                        // 优化：文件气泡采用类似于微信的白底卡片，文字无背景
                         padding: msg.isFile ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         decoration: BoxDecoration(
                           color: msg.isFile ? Colors.transparent : (msg.isMe ? Colors.green[400] : Colors.grey[200]),
@@ -252,8 +251,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                 return const Center(child: CircularProgressIndicator());
               },
             ),
-            // 如果进度没完成，显示进度遮罩
-            if (msg.progress < 1.0)
+            // 修复：判断阈值改成 0.99
+            if (msg.progress < 0.99)
               Positioned.fill(
                 child: Container(
                   color: Colors.black45,
@@ -278,7 +277,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   Widget _buildVideo(ChatMessage msg) {
     return GestureDetector(
       onTap: () async {
-        if (msg.progress < 1.0) return; // 没传完不让点
+        // 修复：判断阈值改成 0.99
+        if (msg.progress < 0.99) return; 
         if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
           try {
             await OpenFile.open(msg.filePath!);
@@ -299,7 +299,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
             children: [
               VideoThumbnail(videoPath: msg.filePath!),
               Container(color: Colors.black26),
-              if (msg.progress < 1.0)
+              // 修复：判断阈值改成 0.99
+              if (msg.progress < 0.99)
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -320,7 +321,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   // 新增：微信风格的优雅文件卡片
   Widget _buildFileCard(ChatMessage msg) {
     final fileName = msg.text.replaceFirst('[文件] ', '');
-    final isComplete = msg.progress >= 1.0;
+    // 修复：判断阈值改成 0.99
+    final isComplete = msg.progress >= 0.99;
 
     return InkWell(
       onTap: () async {
@@ -337,7 +339,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         width: 240,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: msg.isMe ? Colors.green[400] : Colors.white, // 别人发的文件用白底卡片，像微信
+          color: msg.isMe ? Colors.green[400] : Colors.white,
           borderRadius: BorderRadius.circular(8),
           boxShadow: [
             if (!msg.isMe) BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2)),
@@ -366,7 +368,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        isComplete ? '已发送' : '正在发送...',
+                        isComplete ? '已完成' : '正在传输...',
                         style: TextStyle(
                           color: msg.isMe ? Colors.white70 : Colors.grey[500],
                           fontSize: 12,
@@ -377,7 +379,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                 ),
               ],
             ),
-            // 进度条（没传完的时候显示）
+            // 进度条
             if (!isComplete) ...[
               const SizedBox(height: 12),
               ClipRRect(
