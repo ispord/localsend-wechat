@@ -1,0 +1,41 @@
+name: Build windows exe
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+env:
+  FLUTTER_VERSION: "3.41.9"
+
+jobs:
+  build_windows_exe:
+    runs-on: windows-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: "stable"
+
+      - name: Dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Clean cache
+        working-directory: app
+        run: flutter clean
+
+      - name: Compile for Windows
+        working-directory: app
+        run: flutter build windows --release
+
+      # 直接打包整个 Release 文件夹，没有任何改名和安装包制作
+      - name: Upload Release Folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: LSchat-windows-release
+          path: app\build\windows\x64\runner\Release\
+          if-no-files-found: error
