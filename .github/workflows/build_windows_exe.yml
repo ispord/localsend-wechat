@@ -24,24 +24,33 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      # 极其残暴的清理：杀掉所有可能占用文件的进程，然后删掉所有缓存
-      - name: Ultimate Clean
+      - name: Clean
+        working-directory: app
+        run: flutter clean
+
+      # 核心黑科技：不去调用默认的 release 任务，而是直接编译底层的 runner 项目
+      # 这样就能绕过那个该死的 INSTALL 阶段，不报 MSB3073 错误
+      - name: Compile Runner Only
+        working-directory: app\build\windows\x64
+        run: |
+          cmake --build . --config Release --target runner
+
+      # 既然绕过了 INSTALL，文件就不会自动拷到 Release 文件夹里，我们自己拷
+      - name: Assemble Release Folder
         working-directory: app
         shell: pwsh
         run: |
-          Get-Process | Where-Object {$_.Path -like "*localsend*"} | Stop-Process -Force -ErrorAction SilentlyContinue
-          flutter clean
-          Remove-Item -Recurse -Force build -ErrorAction SilentlyContinue
-          Remove-Item -Recurse -Force windows\flutter\ephemeral -ErrorAction SilentlyContinue
+          $src = "build\windows\x64\runner\Release"
+          $dest = "build\windows\x64\runner\Release_Assembled"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          # 把 runner.exe、dll 和 data 文件夹拷过去
+          Copy-Item -Path "$src\*.exe" -Destination $dest -ErrorAction SilentlyContinue
+          Copy-Item -Path "$src\*.dll" -Destination $dest -ErrorAction SilentlyContinue
+          Copy-Item -Path "$src\data" -Destination $dest -Recurse -ErrorAction SilentlyContinue
 
-      - name: Compile for Windows
-        working-directory: app
-        run: flutter build windows --release
-
-      # 直接打包整个 Release 文件夹，没有任何改名和安装包制作
       - name: Upload Release Folder
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
-          path: app\build\windows\x64\runner\Release\
+          path: app\build\windows\x64\runner\Release_Assembled\
           if-no-files-found: error
