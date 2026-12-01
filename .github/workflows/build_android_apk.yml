@@ -40,6 +40,10 @@ jobs:
         with:
           toolchain: stable
 
+      - name: Clean cache
+        working-directory: ${{ env.APK_BUILD_DIR }}/app
+        run: flutter clean
+     
       - name: Dependencies
         working-directory: ${{ env.APK_BUILD_DIR }}/app
         run: flutter pub get
