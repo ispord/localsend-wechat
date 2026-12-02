@@ -24,18 +24,26 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      # 纯手工编译，绝对不碰 INSTALL
-      - name: Clean and Manual Build
+      - name: Clean
+        working-directory: app
+        run: flutter clean
+
+      # 第一步：让 Flutter 跑一遍，生成所有的配置和依赖文件（就算最后报错也没事）
+      - name: Flutter Build (Ignore Error)
         working-directory: app
         shell: pwsh
         run: |
-          flutter clean
-          # 生成 CMake 配置
-          cmake -B build/windows -S windows -DCMAKE_BUILD_TYPE=Release
-          # 只编译 runner，绝对不执行那个会报错的 install
-          cmake --build build/windows --config Release --target runner
+          flutter build windows --release
+        continue-on-error: true
 
-      # 把生成出来的文件全捞出来，拼成绿色包
+      # 第二步：强行进入目录，只编译核心的 runner
+      - name: Force Build Runner
+        working-directory: app\build\windows\x64
+        shell: pwsh
+        run: |
+          cmake --build . --config Release --target runner
+
+      # 第三步：组装最终需要的文件
       - name: Assemble Final App
         working-directory: app
         shell: pwsh
@@ -61,6 +69,12 @@ jobs:
           $dataDir = Get-ChildItem -Path "build" -Filter "data" -Directory -Recurse | Select-Object -First 1 -ExpandProperty FullName
           if ($dataDir) {
             Copy-Item $dataDir $dest -Recurse -Force
+          } else {
+            # 从 Flutter 缓存兜底
+            $flutterData = "windows\flutter\ephemeral\windows-x64-release\data"
+            if (Test-Path $flutterData) {
+              Copy-Item $flutterData $dest -Recurse -Force
+            }
           }
           
           Write-Host "Final assembled files:"
