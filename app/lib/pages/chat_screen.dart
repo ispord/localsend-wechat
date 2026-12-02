@@ -221,14 +221,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  Widget _buildText(ChatMessage msg) {
-    return Text(
-      msg.text,
-      style: TextStyle(color: msg.isMe ? Colors.white : Colors.black87, fontSize: 16),
-    );
-  }
-
-  // 摒弃花里胡哨的遮罩，纯粹显示图片
   Widget _buildImage(ChatMessage msg) {
     final isComplete = msg.progress >= 0.99;
     return ClipRRect(
@@ -238,14 +230,22 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         height: 200,
         color: Colors.black12,
         child: isComplete 
-            ? Image.file(
-                File(msg.filePath!),
-                width: 200,
-                height: 200,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _buildFileCard(msg),
+            // 关键：加上 Future.delayed 延迟 500ms，确保文件句柄彻底释放
+            ? FutureBuilder(
+                future: Future.delayed(const Duration(milliseconds: 500), () => true),
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.done) {
+                    return Image.file(
+                      File(msg.filePath!),
+                      width: 200,
+                      height: 200,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _buildFileCard(msg),
+                    );
+                  }
+                  return const Center(child: CircularProgressIndicator());
+                },
               )
-            // 如果没传完，就显示一个静态的进度文字，不转圈！
             : Center(
                 child: Text(
                   '${(msg.progress * 100).toInt()}%',
