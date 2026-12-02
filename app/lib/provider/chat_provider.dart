@@ -147,8 +147,10 @@ class ChatNotifier extends Notifier<ChatState> {
                   await fileSink!.close();
                   
                   // 【强制落盘】：防止文件句柄占用
-                  if (receivingFile != null && await receivingFile.exists()) {
-                    final raf = await receivingFile!.open(mode: FileMode.append);
+                  // 【强制落盘】：防止文件句柄占用
+                  final fileToCheck = receivingFile;
+                  if (fileToCheck != null && await fileToCheck.exists()) {
+                    final raf = await fileToCheck.open(mode: FileMode.append);
                     await raf.close();
                   }
                   
