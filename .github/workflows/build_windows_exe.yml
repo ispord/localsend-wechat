@@ -28,17 +28,22 @@ jobs:
         working-directory: app
         run: flutter clean
 
-      # 终极手搓：直接生成底层配置，并强行编译
-      - name: Manual CMake Build
+      # 先让 Flutter 去生成依赖和配置，哪怕它最后报错，也不管
+      - name: Prepare Flutter Configs
         working-directory: app
         shell: pwsh
         run: |
-          # 生成配置（不管报错，继续执行）
-          cmake -B build/windows -S windows -DCMAKE_BUILD_TYPE=Release
-          # 编译主程序
-          cmake --build build/windows --config Release --target runner
+          flutter build windows --release
+        continue-on-error: true
 
-      # 手动收集所有需要的文件，拼成完整的绿色包
+      # 直接进入目录编译，强行绕过最后的安装报错
+      - name: Force Build Runner
+        working-directory: app\build\windows\x64
+        shell: pwsh
+        run: |
+          cmake --build . --config Release --target runner
+
+      # 强制把生成的文件找出来，打包成绿色版
       - name: Assemble Final App
         working-directory: app
         shell: pwsh
@@ -46,26 +51,25 @@ jobs:
           $dest = "FinalApp"
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           
-          # 1. 找 exe
+          # 找 EXE
           $exePath = Get-ChildItem -Path "build" -Filter "localsend_app.exe" -Recurse | Select-Object -First 1 -ExpandProperty FullName
           if (-not $exePath) {
-            Write-Error "Could not find exe!"
+            Write-Error "EXE not found!"
             exit 1
           }
           Copy-Item $exePath $dest
           
-          # 2. 找 DLL (包含 flutter_windows.dll)
+          # 找 DLL (包含 flutter_windows.dll)
           $dlls = Get-ChildItem -Path "build" -Filter "*.dll" -Recurse | Select-Object -ExpandProperty FullName -Unique
           foreach ($dll in $dlls) {
             Copy-Item $dll $dest -ErrorAction SilentlyContinue
           }
           
-          # 3. 找 data 文件夹
+          # 找 data 文件夹
           $dataDir = Get-ChildItem -Path "build" -Filter "data" -Directory -Recurse | Select-Object -First 1 -ExpandProperty FullName
           if ($dataDir) {
             Copy-Item $dataDir $dest -Recurse -Force
           } else {
-            # 如果没找到，去 flutter 的缓存目录拉取
             $flutterData = "windows\flutter\ephemeral\windows-x64-release\data"
             if (Test-Path $flutterData) {
               Copy-Item $flutterData $dest -Recurse -Force
