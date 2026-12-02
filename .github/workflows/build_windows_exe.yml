@@ -28,14 +28,11 @@ jobs:
         working-directory: app
         run: flutter clean
 
-      # 使用 bash 强行忽略错误
-      - name: Force Build
+      - name: Build Windows
         working-directory: app
-        shell: bash
-        run: flutter build windows --release || true
+        run: flutter build windows --release
 
-      # 无论上一步是否报错，只要生成的文件在，我们就把它打包
-      - name: Upload Build
+      - name: Upload Release
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
