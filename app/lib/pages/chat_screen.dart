@@ -55,7 +55,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
   void _pickAndSendFile() async {
     try {
-      final result = await plugin.FilePicker.platform.pickFiles(allowMultiple: true);
+      final result = await plugin.FilePicker.pickFiles(allowMultiple: true);
       if (result == null || result.files.isEmpty) return;
       final files = result.files.map((f) => File(f.path!)).toList();
       _sendFiles(files);
