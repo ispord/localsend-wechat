@@ -24,64 +24,20 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      # 强行清理一切构建残留
+      # 清理一切可能引起冲突的缓存
       - name: Clean
         working-directory: app
-        shell: pwsh
-        run: |
-          flutter clean
-          if (Test-Path build) { Remove-Item -Recurse -Force build }
-          if (Test-Path windows\flutter\ephemeral) { Remove-Item -Recurse -Force windows\flutter\ephemeral }
+        run: flutter clean
 
-      # 终极手搓：不用 flutter build，直接调 CMake
-      - name: Manual CMake Build
+      # 最标准的打包命令，这次没有手动干预
+      - name: Build Windows
         working-directory: app
-        shell: pwsh
-        run: |
-          # 1. 生成 CMake 配置（这会创建所有必须的构建文件）
-          cmake -B build/windows -S windows -DCMAKE_BUILD_TYPE=Release
-          
-          # 2. 直接编译 runner 目标，完全绕过那个该死的 INSTALL 报错
-          cmake --build build/windows --config Release --target runner
+        run: flutter build windows --release
 
-      # 手动组装最终需要的文件
-      - name: Assemble Final App
-        working-directory: app
-        shell: pwsh
-        run: |
-          $dest = "FinalApp"
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          
-          # 1. 强行找 EXE
-          $exePath = Get-ChildItem -Path "build" -Filter "localsend_app.exe" -Recurse | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $exePath) {
-            Write-Error "EXE not found!"
-            exit 1
-          }
-          Copy-Item $exePath $dest
-          
-          # 2. 强行找 DLL 和 data
-          $releaseDir = Split-Path $exePath -Parent
-          if (Test-Path "$releaseDir\*.dll") {
-            Copy-Item "$releaseDir\*.dll" $dest
-          }
-          if (Test-Path "$releaseDir\data") {
-            Copy-Item "$releaseDir\data" $dest -Recurse -Force
-          } else {
-            # 如果还没生成，直接去 Flutter 的缓存目录拉取
-            $flutterDataDir = "windows\flutter\ephemeral\windows-x64-release\data"
-            if (Test-Path $flutterDataDir) {
-              Copy-Item $flutterDataDir $dest -Recurse -Force
-            }
-            $flutterDll = "windows\flutter\ephemeral\windows-x64-release\flutter_windows.dll"
-            if (Test-Path $flutterDll) {
-              Copy-Item $flutterDll $dest
-            }
-          }
-
-      - name: Upload Final App
+      # 如果成功了，直接上传，就是这么简单
+      - name: Upload Release
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
-          path: app\FinalApp\
+          path: app\build\windows\x64\runner\Release\
           if-no-files-found: error
