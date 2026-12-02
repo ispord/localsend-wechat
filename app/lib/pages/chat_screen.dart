@@ -221,6 +221,13 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
+  Widget _buildText(ChatMessage msg) {
+    return Text(
+      msg.text,
+      style: TextStyle(color: msg.isMe ? Colors.white : Colors.black87, fontSize: 16),
+    );
+  }
+
   Widget _buildImage(ChatMessage msg) {
     final isComplete = msg.progress >= 0.99;
     return ClipRRect(
@@ -230,11 +237,10 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         height: 200,
         color: Colors.black12,
         child: isComplete 
-            // 关键：加上 Future.delayed 延迟 500ms，确保文件句柄彻底释放
             ? FutureBuilder(
-                future: Future.delayed(const Duration(milliseconds: 500), () => true),
+                future: Future.delayed(const Duration(milliseconds: 500), () => File(msg.filePath!).existsSync()),
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.done) {
+                  if (snapshot.hasData && snapshot.data == true) {
                     return Image.file(
                       File(msg.filePath!),
                       width: 200,
@@ -243,7 +249,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                       errorBuilder: (_, __, ___) => _buildFileCard(msg),
                     );
                   }
-                  return const Center(child: CircularProgressIndicator());
+                  return const Center(child: Text('加载中...', style: TextStyle(color: Colors.white)));
                 },
               )
             : Center(
@@ -299,7 +305,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
-  // 普通文件卡片保持原样，进度条去掉，改文字显示
   Widget _buildFileCard(ChatMessage msg) {
     final fileName = msg.text.replaceFirst('[文件] ', '');
     final isComplete = msg.progress >= 0.99;
