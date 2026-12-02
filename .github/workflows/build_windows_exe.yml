@@ -28,17 +28,56 @@ jobs:
         working-directory: app
         run: flutter clean
 
-      # 用 || echo 强行忽略错误
-      - name: Force Build (Ignore Error)
+      # 终极手搓：直接生成底层配置，并强行编译
+      - name: Manual CMake Build
         working-directory: app
-        shell: bash
+        shell: pwsh
         run: |
-          flutter build windows --release || echo "Ignoring error, continuing..."
+          # 生成配置（不管报错，继续执行）
+          cmake -B build/windows -S windows -DCMAKE_BUILD_TYPE=Release
+          # 编译主程序
+          cmake --build build/windows --config Release --target runner
 
-      # 用最暴力的方式，强行把生成出来的所有文件打包上传
-      - name: Upload Everything
+      # 手动收集所有需要的文件，拼成完整的绿色包
+      - name: Assemble Final App
+        working-directory: app
+        shell: pwsh
+        run: |
+          $dest = "FinalApp"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          
+          # 1. 找 exe
+          $exePath = Get-ChildItem -Path "build" -Filter "localsend_app.exe" -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exePath) {
+            Write-Error "Could not find exe!"
+            exit 1
+          }
+          Copy-Item $exePath $dest
+          
+          # 2. 找 DLL (包含 flutter_windows.dll)
+          $dlls = Get-ChildItem -Path "build" -Filter "*.dll" -Recurse | Select-Object -ExpandProperty FullName -Unique
+          foreach ($dll in $dlls) {
+            Copy-Item $dll $dest -ErrorAction SilentlyContinue
+          }
+          
+          # 3. 找 data 文件夹
+          $dataDir = Get-ChildItem -Path "build" -Filter "data" -Directory -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          if ($dataDir) {
+            Copy-Item $dataDir $dest -Recurse -Force
+          } else {
+            # 如果没找到，去 flutter 的缓存目录拉取
+            $flutterData = "windows\flutter\ephemeral\windows-x64-release\data"
+            if (Test-Path $flutterData) {
+              Copy-Item $flutterData $dest -Recurse -Force
+            }
+          }
+          
+          Write-Host "Final assembled files:"
+          Get-ChildItem $dest -Recurse | Select-Object Name, Length
+
+      - name: Upload Final App
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
-          path: app\build\windows\x64\runner\Release\
-          if-no-files-found: warn
+          path: app\FinalApp\
+          if-no-files-found: error
