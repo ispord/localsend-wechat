@@ -20,75 +20,29 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: "stable"
 
-      - name: Dependencies
-        working-directory: app
+      # 【终极隔离】：把代码复制到一个不带任何缓存、全新干净的空目录
+      - name: Copy to Isolated Directory
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\build_env | Out-Null
+          # 把代码复制过去，不带 .git 等杂项
+          Copy-Item -Path .\app -Destination C:\build_env\app -Recurse -Force
+          Copy-Item -Path .\packages -Destination C:\build_env\packages -Recurse -Force
+          Copy-Item -Path .\pubspec.yaml -Destination C:\build_env\pubspec.yaml -Force
+
+      - name: Dependencies in Isolated Dir
+        working-directory: C:\build_env\app
         run: flutter pub get
 
-      # 强行清理一切可能冲突的缓存
-      - name: Clean
-        working-directory: app
-        shell: pwsh
-        run: |
-          flutter clean
-          Remove-Item -Recurse -Force build -ErrorAction SilentlyContinue
-          Remove-Item -Recurse -Force windows/flutter/ephemeral -ErrorAction SilentlyContinue
+      # 在绝对干净的环境里编译
+      - name: Build Windows in Isolated Dir
+        working-directory: C:\build_env\app
+        run: flutter build windows --release
 
-      # 不管失败，强行构建
-      - name: Build (Ignore Failures)
-        working-directory: app
-        shell: pwsh
-        run: |
-          flutter build windows --release
-        continue-on-error: true
-
-      # 如果构建成功，文件就在 Release 文件夹里
-      # 如果构建失败，我们强行从 CMake 生成的中间目录把文件捞出来
-      - name: Rescue Files
-        working-directory: app
-        shell: pwsh
-        run: |
-          $dest = "FinalApp"
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-
-          # 第一步：找 EXE
-          $exePath = "build\windows\x64\runner\Release\localsend_app.exe"
-          if (Test-Path $exePath) {
-            Copy-Item $exePath $dest
-          } else {
-            # 如果失败，去 cmake 中间目录里找
-            $exePathAlt = "build\windows\x64\runner\Release\localsend_app.exe"
-            if (Test-Path $exePathAlt) {
-              Copy-Item $exePathAlt $dest
-            } else {
-              Write-Error "Could not find localsend_app.exe"
-              exit 1
-            }
-          }
-
-          # 第二步：找 DLL 和 data
-          $releaseDir = "build\windows\x64\runner\Release"
-          if (Test-Path "$releaseDir\*.dll") {
-            Copy-Item "$releaseDir\*.dll" $dest
-          }
-          
-          $dataDir = "build\windows\x64\runner\Release\data"
-          if (Test-Path $dataDir) {
-            Copy-Item $dataDir $dest -Recurse -Force
-          } else {
-            # 从 Flutter 资源目录强行拉取
-            $flutterDataDir = "windows\flutter\ephemeral\windows-x64-release\data"
-            if (Test-Path $flutterDataDir) {
-              Copy-Item $flutterDataDir $dest -Recurse -Force
-            }
-            $flutterDll = "windows\flutter\ephemeral\windows-x64-release\flutter_windows.dll"
-            if (Test-Path $flutterDll) {
-              Copy-Item $flutterDll $dest
-            }
-          }
-
-      - name: Upload Final
+      # 把最终产物拷回来并上传
+      - name: Upload Final App
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
-          path: app\FinalApp\
+          path: C:\build_env\app\build\windows\x64\runner\Release\
           if-no-files-found: error
