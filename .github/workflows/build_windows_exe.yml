@@ -24,17 +24,22 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      # 清理一切可能引起冲突的缓存
-      - name: Clean
+      # 【终极杀招】：直接暴力删除 app 下的 build 文件夹
+      - name: Kill Build Folder
         working-directory: app
-        run: flutter clean
+        shell: pwsh
+        run: |
+          if (Test-Path build) {
+            Remove-Item -Recurse -Force build
+            Write-Host "Deleted build folder successfully!"
+          } else {
+            Write-Host "No build folder to delete."
+          }
 
-      # 最标准的打包命令，这次没有手动干预
       - name: Build Windows
         working-directory: app
         run: flutter build windows --release
 
-      # 如果成功了，直接上传，就是这么简单
       - name: Upload Release
         uses: actions/upload-artifact@v4
         with:
