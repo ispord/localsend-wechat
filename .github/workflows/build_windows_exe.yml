@@ -24,18 +24,6 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      # 【终极杀招】：直接暴力删除 app 下的 build 文件夹
-      - name: Kill Build Folder
-        working-directory: app
-        shell: pwsh
-        run: |
-          if (Test-Path build) {
-            Remove-Item -Recurse -Force build
-            Write-Host "Deleted build folder successfully!"
-          } else {
-            Write-Host "No build folder to delete."
-          }
-
       - name: Build Windows
         working-directory: app
         run: flutter build windows --release
