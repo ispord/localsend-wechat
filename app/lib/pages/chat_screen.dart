@@ -309,64 +309,70 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
   Widget _buildFileCard(ChatMessage msg) {
     final fileName = msg.text.replaceFirst('[文件] ', '');
-    final isComplete = msg.progress >= 0.99;
+    
+    return FutureBuilder(
+      future: Future.delayed(const Duration(milliseconds: 500), () => File(msg.filePath!).existsSync()),
+      builder: (context, snapshot) {
+        // 只要文件确实存在于硬盘里，就认为传输完成了
+        final isComplete = snapshot.hasData && snapshot.data == true;
 
-    return InkWell(
-      onTap: () async {
-        if (!isComplete) return;
-        if (msg.filePath != null) {
-          try {
-            await OpenFile.open(msg.filePath!);
-          } catch (e) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开文件: $e')));
-          }
-        }
-      },
-      child: Container(
-        width: 240,
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: msg.isMe ? Colors.green[400] : Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: [
-            if (!msg.isMe) BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2)),
-          ],
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.blue, size: 32),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    fileName,
-                    style: TextStyle(
-                      color: msg.isMe ? Colors.white : Colors.black87,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    isComplete ? '已完成' : '正在传输... ${(msg.progress * 100).toInt()}%',
-                    style: TextStyle(
-                      color: msg.isMe ? Colors.white70 : Colors.grey[500],
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
+        return InkWell(
+          onTap: () async {
+            if (!isComplete) return;
+            if (msg.filePath != null) {
+              try {
+                await OpenFile.open(msg.filePath!);
+              } catch (e) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开文件: $e')));
+              }
+            }
+          },
+          child: Container(
+            width: 240,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: msg.isMe ? Colors.green[400] : Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              boxShadow: [
+                if (!msg.isMe) BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2)),
+              ],
             ),
-          ],
-        ),
-      ),
+            child: Row(
+              children: [
+                Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.blue, size: 32),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        fileName,
+                        style: TextStyle(
+                          color: msg.isMe ? Colors.white : Colors.black87,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        isComplete ? '已完成' : '正在传输... ${(msg.progress * 100).toInt()}%',
+                        style: TextStyle(
+                          color: msg.isMe ? Colors.white70 : Colors.grey[500],
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
-}
 
 class VideoThumbnail extends StatefulWidget {
   final String videoPath;
