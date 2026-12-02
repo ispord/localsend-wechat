@@ -28,60 +28,13 @@ jobs:
         working-directory: app
         run: flutter clean
 
-      # 先让 Flutter 去生成依赖和配置，哪怕它最后报错，也不管
-      - name: Prepare Flutter Configs
+      - name: Build Windows
         working-directory: app
-        shell: pwsh
-        run: |
-          flutter build windows --release
-        continue-on-error: true
+        run: flutter build windows --release
 
-      # 直接进入目录编译，强行绕过最后的安装报错
-      - name: Force Build Runner
-        working-directory: app\build\windows\x64
-        shell: pwsh
-        run: |
-          cmake --build . --config Release --target runner
-
-      # 强制把生成的文件找出来，打包成绿色版
-      - name: Assemble Final App
-        working-directory: app
-        shell: pwsh
-        run: |
-          $dest = "FinalApp"
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          
-          # 找 EXE
-          $exePath = Get-ChildItem -Path "build" -Filter "localsend_app.exe" -Recurse | Select-Object -First 1 -ExpandProperty FullName
-          if (-not $exePath) {
-            Write-Error "EXE not found!"
-            exit 1
-          }
-          Copy-Item $exePath $dest
-          
-          # 找 DLL (包含 flutter_windows.dll)
-          $dlls = Get-ChildItem -Path "build" -Filter "*.dll" -Recurse | Select-Object -ExpandProperty FullName -Unique
-          foreach ($dll in $dlls) {
-            Copy-Item $dll $dest -ErrorAction SilentlyContinue
-          }
-          
-          # 找 data 文件夹
-          $dataDir = Get-ChildItem -Path "build" -Filter "data" -Directory -Recurse | Select-Object -First 1 -ExpandProperty FullName
-          if ($dataDir) {
-            Copy-Item $dataDir $dest -Recurse -Force
-          } else {
-            $flutterData = "windows\flutter\ephemeral\windows-x64-release\data"
-            if (Test-Path $flutterData) {
-              Copy-Item $flutterData $dest -Recurse -Force
-            }
-          }
-          
-          Write-Host "Final assembled files:"
-          Get-ChildItem $dest -Recurse | Select-Object Name, Length
-
-      - name: Upload Final App
+      - name: Upload Release
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
-          path: app\FinalApp\
+          path: app\build\windows\x64\runner\Release\
           if-no-files-found: error
