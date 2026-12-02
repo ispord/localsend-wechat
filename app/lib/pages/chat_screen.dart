@@ -229,35 +229,34 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   Widget _buildImage(ChatMessage msg) {
-    final isComplete = msg.progress >= 0.99;
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: Container(
         width: 200,
         height: 200,
         color: Colors.black12,
-        child: isComplete 
-            ? FutureBuilder(
-                future: Future.delayed(const Duration(milliseconds: 500), () => File(msg.filePath!).existsSync()),
-                builder: (context, snapshot) {
-                  if (snapshot.hasData && snapshot.data == true) {
-                    return Image.file(
-                      File(msg.filePath!),
-                      width: 200,
-                      height: 200,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _buildFileCard(msg),
-                    );
-                  }
-                  return const Center(child: Text('加载中...', style: TextStyle(color: Colors.white)));
-                },
-              )
-            : Center(
-                child: Text(
-                  '${(msg.progress * 100).toInt()}%',
-                  style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
-                ),
+        // 无论进度是多少，只要文件存在，我们就强行显示图片！
+        child: FutureBuilder(
+          future: Future.delayed(const Duration(milliseconds: 300), () => File(msg.filePath!).existsSync()),
+          builder: (context, snapshot) {
+            if (snapshot.hasData && snapshot.data == true) {
+              return Image.file(
+                File(msg.filePath!),
+                width: 200,
+                height: 200,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _buildFileCard(msg),
+              );
+            }
+            // 如果文件暂时还没写完，才显示百分比
+            return Center(
+              child: Text(
+                '${(msg.progress * 100).toInt()}%',
+                style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
               ),
+            );
+          },
+        ),
       ),
     );
   }
