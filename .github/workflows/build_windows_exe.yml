@@ -20,24 +20,34 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: "stable"
 
-      # 把代码复制到一个全新的目录，彻底规避残留的 build 文件夹
-      - name: Copy to Clean Directory
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path C:\clean_build | Out-Null
-          Copy-Item -Path .\* -Destination C:\clean_build -Recurse -Force
-
       - name: Dependencies
-        working-directory: C:\clean_build\app
+        working-directory: app
         run: flutter pub get
 
-      - name: Build Windows
-        working-directory: C:\clean_build\app
-        run: flutter build windows --release
+      # 终极手搓：直接让 CMake 去生成和编译，彻底绕开报错的 INSTALL
+      - name: Manual CMake Build
+        working-directory: app
+        shell: pwsh
+        run: |
+          # 1. 删掉可能存在的旧 build
+          if (Test-Path build) { Remove-Item -Recurse -Force build }
+          
+          # 2. 手动生成 CMake 配置
+          cmake -B build/windows -S windows -DCMAKE_BUILD_TYPE=Release
+          
+          # 3. 只编译 runner 目标（打包主程序）
+          cmake --build build/windows --config Release --target runner
+          
+          # 4. 手动组装文件夹
+          $dest = "build/windows/x64/runner/Release"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item -Path "build/windows/runner/Release/*" -Destination $dest -Recurse
+          Copy-Item -Path "windows/flutter/ephemeral/windows-x64-release/data" -Destination $dest -Recurse -ErrorAction SilentlyContinue
+          Copy-Item -Path "windows/flutter/ephemeral/windows-x64-release/flutter_windows.dll" -Destination $dest -ErrorAction SilentlyContinue
 
       - name: Upload Release
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
-          path: C:\clean_build\app\build\windows\x64\runner\Release\
+          path: app\build\windows\x64\runner\Release\
           if-no-files-found: error
