@@ -1,267 +1,467 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_picker/file_picker.dart' as plugin;
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter/services.dart';
+import 'package:localsend_app/provider/chat_provider.dart';
+import 'package:open_file/open_file.dart';
 import 'package:refena_flutter/refena_flutter.dart';
+import 'package:video_player/video_player.dart';
 
-class ChatMessage {
-  final String text;
-  final bool isMe;
-  final DateTime timestamp;
-  final String senderIp;
-  final bool isFile;
-  final String? filePath;
-  
-  double progress; 
-  String speed;
+class ChatScreen extends StatefulWidget {
+  final String deviceName;
+  final String deviceIp;
 
-  ChatMessage({
-    required this.text,
-    required this.isMe,
-    required this.senderIp,
-    this.isFile = false,
-    this.filePath,
-    this.progress = 0.0,
-    this.speed = '',
-    DateTime? timestamp,
-  }) : timestamp = timestamp ?? DateTime.now();
+  const ChatScreen({super.key, required String this.deviceName, required String this.deviceIp});
 
-  ChatMessage copyWith({double? progress, String? speed}) {
-    return ChatMessage(
-      text: text,
-      isMe: isMe,
-      senderIp: senderIp,
-      isFile: isFile,
-      filePath: filePath,
-      timestamp: timestamp,
-      progress: progress ?? this.progress,
-      speed: speed ?? this.speed,
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> with Refena {
+  final TextEditingController _controller = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+  int _lastMessageCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+  }
+
+  void _sendMessage() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    _controller.clear();
+    try {
+      await ref.notifier(chatProvider).sendMessage(widget.deviceIp, text);
+    } catch (e) {}
+    _scrollToBottom();
+  }
+
+  void _sendFiles(List<File> files) async {
+    if (files.isEmpty) return;
+    for (var file in files) {
+      final fileName = file.uri.pathSegments.last;
+      try {
+        await ref.notifier(chatProvider).sendFile(widget.deviceIp, fileName, file.path);
+      } catch (e) {
+        debugPrint("发送失败: $e");
+      }
+    }
+    _scrollToBottom();
+  }
+
+  void _pickAndSendFile() async {
+    try {
+      // 去掉了 .platform，避免部分环境报错
+      final result = await plugin.FilePicker.pickFiles(allowMultiple: true);
+      if (result == null || result.files.isEmpty) return;
+      final files = result.files.map((f) => File(f.path!)).toList();
+      _sendFiles(files);
+    } catch (e) {
+      debugPrint("选择失败: $e");
+    }
+  }
+
+  void _scrollToBottom() {
+    Future.delayed(const Duration(milliseconds: 50), () {
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
+    Future.delayed(const Duration(milliseconds: 300), () {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  bool _isImage(String fileName) {
+    final ext = fileName.toLowerCase();
+    return ext.endsWith('.png') || ext.endsWith('.jpg') || ext.endsWith('.jpeg') || ext.endsWith('.gif') || ext.endsWith('.webp');
+  }
+
+  bool _isVideo(String fileName) {
+    final ext = fileName.toLowerCase();
+    return ext.endsWith('.mp4') || ext.endsWith('.mov') || ext.endsWith('.avi') || ext.endsWith('.mkv') || ext.endsWith('.ts');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final allMessages = context.watch(chatProvider).messages;
+    final currentMessages = allMessages.where((m) {
+      return m.senderIp == widget.deviceIp || (m.isMe && m.senderIp == widget.deviceIp);
+    }).toList();
+
+    if (currentMessages.length > _lastMessageCount) {
+      _lastMessageCount = currentMessages.length;
+      _scrollToBottom();
+    }
+
+    return DropTarget(
+      onDragDone: (detail) async {
+        if (detail.files.isNotEmpty) {
+          final files = detail.files.map((xfile) => File(xfile.path)).toList();
+          _sendFiles(files);
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(title: Text(widget.deviceName), centerTitle: true),
+        body: Column(
+          children: [
+            Expanded(
+              child: ListView.builder(
+                controller: _scrollController,
+                padding: const EdgeInsets.all(16),
+                itemCount: currentMessages.length,
+                itemBuilder: (context, index) {
+                  final msg = currentMessages[index];
+                  final isImg = _isImage(msg.text);
+                  final isVid = _isVideo(msg.text);
+
+                  return Align(
+                    alignment: msg.isMe ? Alignment.centerRight : Alignment.centerLeft,
+                    child: GestureDetector(
+                      onLongPress: () => _showContextMenu(context, msg),
+                      onSecondaryTap: () => _showContextMenu(context, msg),
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: msg.isFile ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: msg.isFile ? Colors.transparent : (msg.isMe ? Colors.green[400] : Colors.grey[200]),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: msg.isFile && msg.filePath != null
+                            ? (isImg 
+                                ? _buildImage(msg) 
+                                : isVid 
+                                    ? _buildVideo(msg) 
+                                    : _buildFileCard(msg))
+                            : _buildText(msg),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).cardColor,
+                  border: Border(top: BorderSide(color: Colors.grey.shade300)),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline, color: Colors.grey),
+                      iconSize: 28,
+                      onPressed: _pickAndSendFile,
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        decoration: const InputDecoration(hintText: '输入消息...', border: InputBorder.none),
+                        onSubmitted: (_) => _sendMessage(),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.send, color: Colors.green),
+                      onPressed: _sendMessage,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showContextMenu(BuildContext context, ChatMessage msg) {
+    if (!msg.isFile || msg.filePath == null) return;
+    
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.folder_open),
+              title: const Text('打开所在文件夹'),
+              onTap: () async {
+                Navigator.pop(context);
+                final dir = File(msg.filePath!).parent.path;
+                if (Platform.isWindows) {
+                  await Process.run('explorer.exe', [dir]);
+                } else if (Platform.isMacOS) {
+                  await Process.run('open', [dir]);
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: const Text('复制文件路径'),
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: msg.filePath!));
+                Navigator.pop(context);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildText(ChatMessage msg) {
+    return Text(
+      msg.text,
+      style: TextStyle(color: msg.isMe ? Colors.white : Colors.black87, fontSize: 16),
+    );
+  }
+
+  // 终极防卡死图片渲染：判定完成后延迟 500ms 去读图
+  Widget _buildImage(ChatMessage msg) {
+    final isComplete = msg.progress >= 0.99;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        width: 200,
+        height: 200,
+        color: Colors.black12,
+        child: isComplete 
+            ? FutureBuilder(
+                future: Future.delayed(const Duration(milliseconds: 500), () => File(msg.filePath!).existsSync()),
+                builder: (context, snapshot) {
+                  if (snapshot.hasData && snapshot.data == true) {
+                    return Image.file(
+                      File(msg.filePath!),
+                      width: 200,
+                      height: 200,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _buildFileCard(msg),
+                    );
+                  }
+                  return const Center(child: Text('加载中...', style: TextStyle(color: Colors.white)));
+                },
+              )
+            : Center(
+                child: Text(
+                  '${(msg.progress * 100).toInt()}%',
+                  style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                ),
+              ),
+      ),
+    );
+  }
+
+  Widget _buildVideo(ChatMessage msg) {
+    final isComplete = msg.progress >= 0.99;
+    return GestureDetector(
+      onTap: () async {
+        if (!isComplete) return; 
+        if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+          try {
+            await OpenFile.open(msg.filePath!);
+          } catch (e) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开视频: $e')));
+          }
+        } else {
+          Navigator.push(context, MaterialPageRoute(builder: (_) => VideoPlayerPage(videoPath: msg.filePath!)));
+        }
+      },
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 200,
+          height: 120,
+          child: isComplete 
+              ? Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    VideoThumbnail(videoPath: msg.filePath!),
+                    Container(color: Colors.black26),
+                    const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
+                  ],
+                )
+              : Container(
+                  color: Colors.black54,
+                  child: Center(
+                    child: Text(
+                      '${(msg.progress * 100).toInt()}%',
+                      style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFileCard(ChatMessage msg) {
+    final fileName = msg.text.replaceFirst('[文件] ', '');
+    final isComplete = msg.progress >= 0.99;
+
+    return InkWell(
+      onTap: () async {
+        if (!isComplete) return;
+        if (msg.filePath != null) {
+          try {
+            await OpenFile.open(msg.filePath!);
+          } catch (e) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('无法打开文件: $e')));
+          }
+        }
+      },
+      child: Container(
+        width: 240,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: msg.isMe ? Colors.green[400] : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: [
+            if (!msg.isMe) BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2)),
+          ],
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.blue, size: 32),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    fileName,
+                    style: TextStyle(
+                      color: msg.isMe ? Colors.white : Colors.black87,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    isComplete ? '已完成' : '正在传输... ${(msg.progress * 100).toInt()}%',
+                    style: TextStyle(
+                      color: msg.isMe ? Colors.white70 : Colors.grey[500],
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-class ChatState {
-  final List<ChatMessage> messages;
-  ChatState({required this.messages});
-}
-
-final chatProvider = NotifierProvider<ChatNotifier, ChatState>((ref) {
-  return ChatNotifier();
-});
-
-class ChatNotifier extends Notifier<ChatState> {
-  ServerSocket? _serverSocket;
+class VideoThumbnail extends StatefulWidget {
+  final String videoPath;
+  const VideoThumbnail({super.key, required this.videoPath});
 
   @override
-  ChatState init() {
-    _startListening();
-    return ChatState(messages: []);
-  }
+  State<VideoThumbnail> createState() => _VideoThumbnailState();
+}
 
-  Future<Directory> _getSafeDir() async {
-    if (Platform.isAndroid) {
-      return await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
+class _VideoThumbnailState extends State<VideoThumbnail> {
+  VideoPlayerController? _controller;
+  bool _hasError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+      _hasError = true;
+      return;
+    }
+
+    final file = File(widget.videoPath);
+    if (file.existsSync()) {
+      _controller = VideoPlayerController.file(file)
+        ..initialize().then((_) {
+          setState(() {});
+          _controller?.pause();
+        }).catchError((e) {
+          setState(() => _hasError = true);
+        });
     } else {
-      final downloads = await getDownloadsDirectory();
-      if (downloads != null) return downloads;
-      return await getApplicationDocumentsDirectory();
-    }
-  }
-
-  void _startListening() async {
-    try {
-      _serverSocket = await ServerSocket.bind(InternetAddress.anyIPv4, 8080);
-      _serverSocket!.listen((Socket client) async {
-        final clientIp = client.remoteAddress.address;
-        String header = "";
-        bool isHeaderRead = false;
-        File? receivingFile;
-        IOSink? fileSink;
-        int receivedBytes = 0;
-        int totalBytes = 0;
-        List<int> buffer = [];
-        
-        // 记录上一次刷新的进度，防止疯狂重绘
-        double lastProgress = 0.0;
-
-        client.listen(
-          (data) async {
-            if (!isHeaderRead) {
-              buffer.addAll(data);
-              int separatorIndex = -1;
-              for (int i = 0; i < buffer.length - 1; i++) {
-                if (buffer[i] == 13 && buffer[i + 1] == 10) {
-                  separatorIndex = i;
-                  break;
-                }
-              }
-
-              if (separatorIndex != -1) {
-                header = utf8.decode(buffer.sublist(0, separatorIndex));
-                isHeaderRead = true;
-                
-                if (header.startsWith('TEXT:')) {
-                  addMessage(ChatMessage(text: header.substring(5), isMe: false, senderIp: clientIp));
-                  client.destroy();
-                  return;
-                } else if (header.startsWith('FILE:')) {
-                  final parts = header.substring(5).split('|');
-                  if (parts.length == 2) {
-                    final fileName = parts[0];
-                    totalBytes = int.parse(parts[1]);
-                    
-                    final dir = await _getSafeDir();
-                    receivingFile = File('${dir.path}/$fileName');
-                    fileSink = receivingFile!.openWrite();
-
-                    final remainingData = buffer.sublist(separatorIndex + 2);
-                    if (remainingData.isNotEmpty) {
-                      fileSink!.add(remainingData);
-                      receivedBytes += remainingData.length;
-                    }
-
-                    addMessage(ChatMessage(
-                      text: '[文件] $fileName',
-                      isMe: false,
-                      senderIp: clientIp,
-                      isFile: true,
-                      filePath: receivingFile!.path,
-                      progress: 0.0,
-                    ));
-                  }
-                }
-                buffer.clear();
-              }
-            } else {
-              if (fileSink != null) {
-                fileSink!.add(data);
-                receivedBytes += data.length;
-                
-                final p = receivedBytes / totalBytes;
-                // 只有进度变动超过 1% 才去刷新 UI
-                if (p - lastProgress > 0.01 || p >= 1.0) {
-                  lastProgress = p;
-                  _updateLatestProgress(p);
-                }
-
-                if (receivedBytes >= totalBytes) {
-                  await fileSink!.flush();
-                  await fileSink!.close();
-                  fileSink = null;
-                  receivingFile = null;
-                  
-                  _updateLatestProgress(1.0);
-                  client.destroy();
-                }
-              }
-            }
-          },
-          onDone: () {
-            fileSink?.close();
-            client.destroy();
-          },
-          onError: (e) {
-            fileSink?.close();
-            debugPrint("Socket 接收错误: $e");
-          },
-        );
-      });
-    } catch (e) {
-      debugPrint("端口绑定失败: $e");
-    }
-  }
-
-  void addMessage(ChatMessage msg) {
-    state = ChatState(messages: [...state.messages, msg]);
-  }
-
-  void _updateLatestProgress(double progress) {
-    final index = state.messages.lastIndexWhere((m) => m.isFile && m.progress < 1.0);
-    if (index != -1) {
-      state.messages[index].progress = progress;
-      state = ChatState(messages: [...state.messages]);
-    }
-  }
-
-  Future<void> sendMessage(String ip, String text) async {
-    final msg = ChatMessage(text: text, isMe: true, senderIp: ip);
-    addMessage(msg);
-
-    try {
-      final socket = await Socket.connect(ip, 8080, timeout: const Duration(seconds: 3));
-      socket.write('TEXT:$text\r\n');
-      await socket.flush();
-      socket.destroy();
-    } catch (e) {
-      debugPrint("发送失败: $e");
-      throw Exception("发送失败");
-    }
-  }
-
-  Future<void> sendFile(String ip, String fileName, String filePath) async {
-    final msg = ChatMessage(text: '[文件] $fileName', isMe: true, senderIp: ip, isFile: true, filePath: filePath, progress: 0.0);
-    addMessage(msg);
-
-    try {
-      final file = File(filePath);
-      final fileSize = await file.length();
-      
-      final socket = await Socket.connect(ip, 8080, timeout: const Duration(seconds: 5));
-      socket.write('FILE:$fileName|$fileSize\r\n');
-      
-      int sentBytes = 0;
-      final startTime = DateTime.now().millisecondsSinceEpoch;
-      double lastProgress = 0.0;
-
-      final stream = file.openRead();
-      await for (final chunk in stream) {
-        socket.add(chunk);
-        sentBytes += chunk.length;
-
-        final currentTime = DateTime.now().millisecondsSinceEpoch;
-        final elapsed = (currentTime - startTime) / 1000.0;
-        
-        if (elapsed > 0) {
-          final speed = (sentBytes / elapsed) / 1024 / 1024;
-          final progress = sentBytes / fileSize;
-          
-          // 【核心修复】：只有进度变动超过 1% 才刷新 UI
-          if (progress - lastProgress > 0.01 || progress >= 1.0) {
-            lastProgress = progress;
-            final index = state.messages.indexOf(msg);
-            if (index != -1) {
-              state.messages[index] = msg.copyWith(
-                progress: progress > 1.0 ? 1.0 : progress,
-                speed: '${speed.toStringAsFixed(1)} MB/s',
-              );
-              state = ChatState(messages: [...state.messages]);
-            }
-          }
-        }
-        
-        // 【核心修复】：每传一部分，让出 CPU 1 毫秒，给 UI 渲染活路！
-        await Future.delayed(const Duration(milliseconds: 1));
-      }
-      
-      await socket.flush();
-      socket.destroy();
-
-      final index = state.messages.indexOf(msg);
-      if (index != -1) {
-        state.messages[index] = msg.copyWith(progress: 1.0);
-        state = ChatState(messages: [...state.messages]);
-      }
-      
-    } catch (e) {
-      debugPrint("发送文件失败: $e");
-      throw Exception("发送文件失败");
+      _hasError = true;
     }
   }
 
   @override
   void dispose() {
-    _serverSocket?.close();
+    _controller?.dispose();
     super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_hasError) {
+      return Container(
+        color: Colors.black87,
+        child: const Center(child: Icon(Icons.video_library, color: Colors.white54, size: 40)),
+      );
+    }
+    if (_controller != null && _controller!.value.isInitialized) {
+      return FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: _controller!.value.size.width,
+          height: _controller!.value.size.height,
+          child: VideoPlayer(_controller!),
+        ),
+      );
+    }
+    return const Center(child: CircularProgressIndicator(color: Colors.white));
+  }
+}
+
+class VideoPlayerPage extends StatefulWidget {
+  final String videoPath;
+  const VideoPlayerPage({super.key, required this.videoPath});
+  @override
+  State<VideoPlayerPage> createState() => _VideoPlayerPageState();
+}
+
+class _VideoPlayerPageState extends State<VideoPlayerPage> {
+  late VideoPlayerController _controller;
+  @override
+  void initState() {
+    super.initState();
+    _controller = VideoPlayerController.file(File(widget.videoPath))..initialize().then((_) {
+      setState(() {});
+      _controller.play();
+    });
+  }
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(backgroundColor: Colors.transparent, iconTheme: const IconThemeData(color: Colors.white)),
+      body: Center(
+        child: _controller.value.isInitialized
+            ? AspectRatio(aspectRatio: _controller.value.aspectRatio, child: VideoPlayer(_controller))
+            : const CircularProgressIndicator(color: Colors.white),
+      ),
+    );
   }
 }
