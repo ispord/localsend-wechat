@@ -229,7 +229,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   Widget _buildImage(ChatMessage msg) {
-    // 只要文件存在，就直接显示
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: Container(
@@ -237,7 +236,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         height: 200,
         color: Colors.black12,
         child: FutureBuilder(
-          future: Future.delayed(const Duration(milliseconds: 200), () => File(msg.filePath!).existsSync()),
+          future: Future.delayed(const Duration(milliseconds: 500), () => File(msg.filePath!).existsSync()),
           builder: (context, snapshot) {
             if (snapshot.hasData && snapshot.data == true) {
               return Image.file(
@@ -279,7 +278,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
           width: 200,
           height: 120,
           child: FutureBuilder(
-            future: Future.delayed(const Duration(milliseconds: 200), () => File(msg.filePath!).existsSync()),
+            future: Future.delayed(const Duration(milliseconds: 500), () => File(msg.filePath!).existsSync()),
             builder: (context, snapshot) {
               if (snapshot.hasData && snapshot.data == true) {
                 return Stack(
@@ -313,7 +312,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     return FutureBuilder(
       future: Future.delayed(const Duration(milliseconds: 500), () => File(msg.filePath!).existsSync()),
       builder: (context, snapshot) {
-        // 只要文件确实存在于硬盘里，就认为传输完成了
         final isComplete = snapshot.hasData && snapshot.data == true;
 
         return InkWell(
@@ -373,6 +371,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
       },
     );
   }
+}
 
 class VideoThumbnail extends StatefulWidget {
   final String videoPath;
