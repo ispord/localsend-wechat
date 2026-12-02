@@ -20,26 +20,24 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: "stable"
 
-      - name: Dependencies
-        working-directory: app
-        run: flutter pub get
-
-      # 终极清理大法：不仅清理 flutter 缓存，把整个 build 文件夹也扬了！
-      - name: Ultimate Clean
-        working-directory: app
+      # 把代码复制到一个全新的目录，彻底规避残留的 build 文件夹
+      - name: Copy to Clean Directory
         shell: pwsh
         run: |
-          flutter clean
-          if (Test-Path build) { Remove-Item -Recurse -Force build }
-          if (Test-Path windows\flutter\ephemeral) { Remove-Item -Recurse -Force windows\flutter\ephemeral }
+          New-Item -ItemType Directory -Force -Path C:\clean_build | Out-Null
+          Copy-Item -Path .\* -Destination C:\clean_build -Recurse -Force
+
+      - name: Dependencies
+        working-directory: C:\clean_build\app
+        run: flutter pub get
 
       - name: Build Windows
-        working-directory: app
+        working-directory: C:\clean_build\app
         run: flutter build windows --release
 
       - name: Upload Release
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
-          path: app\build\windows\x64\runner\Release\
+          path: C:\clean_build\app\build\windows\x64\runner\Release\
           if-no-files-found: error
