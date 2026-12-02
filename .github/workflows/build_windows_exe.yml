@@ -41,7 +41,7 @@ jobs:
         working-directory: app\build\windows\x64
         shell: pwsh
         run: |
-          cmake --build . --config Release --target runner
+          cmake --build . --config Release
 
       # 第三步：组装最终需要的文件
       - name: Assemble Final App
