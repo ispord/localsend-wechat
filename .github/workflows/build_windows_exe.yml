@@ -32,6 +32,15 @@ jobs:
         working-directory: app
         run: flutter build windows --release
 
+      # 打包前强行改名为 LSchat.exe
+      - name: Rename EXE to LSchat
+        working-directory: app\build\windows\x64\runner\Release
+        shell: pwsh
+        run: |
+          if (Test-Path "localsend_app.exe") {
+            Rename-Item -Path "localsend_app.exe" -NewName "LSchat.exe"
+          }
+
       - name: Upload Release
         uses: actions/upload-artifact@v4
         with:
