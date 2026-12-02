@@ -229,15 +229,15 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   Widget _buildImage(ChatMessage msg) {
+    // 只要文件存在，就直接显示
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: Container(
         width: 200,
         height: 200,
         color: Colors.black12,
-        // 无论进度是多少，只要文件存在，我们就强行显示图片！
         child: FutureBuilder(
-          future: Future.delayed(const Duration(milliseconds: 300), () => File(msg.filePath!).existsSync()),
+          future: Future.delayed(const Duration(milliseconds: 200), () => File(msg.filePath!).existsSync()),
           builder: (context, snapshot) {
             if (snapshot.hasData && snapshot.data == true) {
               return Image.file(
@@ -248,7 +248,6 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                 errorBuilder: (_, __, ___) => _buildFileCard(msg),
               );
             }
-            // 如果文件暂时还没写完，才显示百分比
             return Center(
               child: Text(
                 '${(msg.progress * 100).toInt()}%',
@@ -262,10 +261,8 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
   }
 
   Widget _buildVideo(ChatMessage msg) {
-    final isComplete = msg.progress >= 0.99;
     return GestureDetector(
       onTap: () async {
-        if (!isComplete) return; 
         if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
           try {
             await OpenFile.open(msg.filePath!);
@@ -281,24 +278,30 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         child: SizedBox(
           width: 200,
           height: 120,
-          child: isComplete 
-              ? Stack(
+          child: FutureBuilder(
+            future: Future.delayed(const Duration(milliseconds: 200), () => File(msg.filePath!).existsSync()),
+            builder: (context, snapshot) {
+              if (snapshot.hasData && snapshot.data == true) {
+                return Stack(
                   alignment: Alignment.center,
                   children: [
                     VideoThumbnail(videoPath: msg.filePath!),
                     Container(color: Colors.black26),
                     const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
                   ],
-                )
-              : Container(
-                  color: Colors.black54,
-                  child: Center(
-                    child: Text(
-                      '${(msg.progress * 100).toInt()}%',
-                      style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
-                    ),
+                );
+              }
+              return Container(
+                color: Colors.black54,
+                child: Center(
+                  child: Text(
+                    '${(msg.progress * 100).toInt()}%',
+                    style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
                   ),
                 ),
+              );
+            },
+          ),
         ),
       ),
     );
