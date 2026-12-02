@@ -55,7 +55,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
 
   void _pickAndSendFile() async {
     try {
-      final result = await plugin.FilePicker.pickFiles(allowMultiple: true);
+      final result = await plugin.FilePicker.platform.pickFiles(allowMultiple: true);
       if (result == null || result.files.isEmpty) return;
       final files = result.files.map((f) => File(f.path!)).toList();
       _sendFiles(files);
@@ -141,7 +141,7 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
                                 ? _buildImage(msg) 
                                 : isVid 
                                     ? _buildVideo(msg) 
-                                    : _buildFileCard(msg)) 
+                                    : _buildFileCard(msg))
                             : _buildText(msg),
                       ),
                     ),
@@ -228,55 +228,39 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
     );
   }
 
+  // 摒弃花里胡哨的遮罩，纯粹显示图片
   Widget _buildImage(ChatMessage msg) {
+    final isComplete = msg.progress >= 0.99;
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: Container(
         width: 200,
-        constraints: const BoxConstraints(minHeight: 100),
-        child: Stack(
-          children: [
-            FutureBuilder(
-              future: Future.delayed(const Duration(milliseconds: 200), () => File(msg.filePath!).existsSync()),
-              builder: (context, snapshot) {
-                if (snapshot.hasData && snapshot.data == true) {
-                  return Image.file(
-                    File(msg.filePath!),
-                    width: 200,
-                    fit: BoxFit.cover,
-                    cacheWidth: 400,
-                    errorBuilder: (_, __, ___) => const Center(child: CircularProgressIndicator()),
-                  );
-                }
-                return const Center(child: CircularProgressIndicator());
-              },
-            ),
-            if (msg.progress < 0.99)
-              Positioned.fill(
-                child: Container(
-                  color: Colors.black45,
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircularProgressIndicator(value: msg.progress, color: Colors.white),
-                        const SizedBox(height: 8),
-                        Text('${(msg.progress * 100).toInt()}%', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                      ],
-                    ),
-                  ),
+        height: 200,
+        color: Colors.black12,
+        child: isComplete 
+            ? Image.file(
+                File(msg.filePath!),
+                width: 200,
+                height: 200,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _buildFileCard(msg),
+              )
+            // 如果没传完，就显示一个静态的进度文字，不转圈！
+            : Center(
+                child: Text(
+                  '${(msg.progress * 100).toInt()}%',
+                  style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
                 ),
               ),
-          ],
-        ),
       ),
     );
   }
 
   Widget _buildVideo(ChatMessage msg) {
+    final isComplete = msg.progress >= 0.99;
     return GestureDetector(
       onTap: () async {
-        if (msg.progress < 0.99) return; 
+        if (!isComplete) return; 
         if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
           try {
             await OpenFile.open(msg.filePath!);
@@ -292,29 +276,30 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
         child: SizedBox(
           width: 200,
           height: 120,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              VideoThumbnail(videoPath: msg.filePath!),
-              Container(color: Colors.black26),
-              if (msg.progress < 0.99)
-                Column(
-                  mainAxisSize: MainAxisSize.min,
+          child: isComplete 
+              ? Stack(
+                  alignment: Alignment.center,
                   children: [
-                    CircularProgressIndicator(value: msg.progress, color: Colors.white),
-                    const SizedBox(height: 8),
-                    Text('${(msg.progress * 100).toInt()}%', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                    VideoThumbnail(videoPath: msg.filePath!),
+                    Container(color: Colors.black26),
+                    const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
                   ],
                 )
-              else
-                const Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
-            ],
-          ),
+              : Container(
+                  color: Colors.black54,
+                  child: Center(
+                    child: Text(
+                      '${(msg.progress * 100).toInt()}%',
+                      style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
         ),
       ),
     );
   }
 
+  // 普通文件卡片保持原样，进度条去掉，改文字显示
   Widget _buildFileCard(ChatMessage msg) {
     final fileName = msg.text.replaceFirst('[文件] ', '');
     final isComplete = msg.progress >= 0.99;
@@ -340,60 +325,35 @@ class _ChatScreenState extends State<ChatScreen> with Refena {
             if (!msg.isMe) BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4, offset: const Offset(0, 2)),
           ],
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            Row(
-              children: [
-                Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.blue, size: 32),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        fileName,
-                        style: TextStyle(
-                          color: msg.isMe ? Colors.white : Colors.black87,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        isComplete ? '已完成' : '正在传输...',
-                        style: TextStyle(
-                          color: msg.isMe ? Colors.white70 : Colors.grey[500],
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (!isComplete) ...[
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: msg.progress,
-                  minHeight: 6,
-                  backgroundColor: msg.isMe ? Colors.white30 : Colors.grey[200],
-                  valueColor: AlwaysStoppedAnimation<Color>(msg.isMe ? Colors.white : Colors.blue),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Icon(Icons.insert_drive_file, color: msg.isMe ? Colors.white : Colors.blue, size: 32),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${(msg.progress * 100).toInt()}%', style: TextStyle(color: msg.isMe ? Colors.white : Colors.blue, fontSize: 12)),
-                  Text(msg.speed.isNotEmpty ? msg.speed : '', style: TextStyle(color: msg.isMe ? Colors.white70 : Colors.grey[500], fontSize: 12)),
+                  Text(
+                    fileName,
+                    style: TextStyle(
+                      color: msg.isMe ? Colors.white : Colors.black87,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    isComplete ? '已完成' : '正在传输... ${(msg.progress * 100).toInt()}%',
+                    style: TextStyle(
+                      color: msg.isMe ? Colors.white70 : Colors.grey[500],
+                      fontSize: 12,
+                    ),
+                  ),
                 ],
               ),
-            ],
+            ),
           ],
         ),
       ),
@@ -429,7 +389,6 @@ class _VideoThumbnailState extends State<VideoThumbnail> {
           _controller?.pause();
         }).catchError((e) {
           setState(() => _hasError = true);
-          debugPrint("缩略图加载失败: $e");
         });
     } else {
       _hasError = true;
