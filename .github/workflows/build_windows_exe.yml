@@ -24,26 +24,20 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      # 终极手搓：直接让 CMake 去生成和编译，彻底绕开报错的 INSTALL
-      - name: Manual CMake Build
+      # 核心黑科技：用 PowerShell 强行杀掉所有可能占用 build 目录的进程
+      # 然后再去删 build 目录
+      - name: Kill Locks and Clean
         working-directory: app
         shell: pwsh
         run: |
-          # 1. 删掉可能存在的旧 build
-          if (Test-Path build) { Remove-Item -Recurse -Force build }
-          
-          # 2. 手动生成 CMake 配置
-          cmake -B build/windows -S windows -DCMAKE_BUILD_TYPE=Release
-          
-          # 3. 只编译 runner 目标（打包主程序）
-          cmake --build build/windows --config Release --target runner
-          
-          # 4. 手动组装文件夹
-          $dest = "build/windows/x64/runner/Release"
-          New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          Copy-Item -Path "build/windows/runner/Release/*" -Destination $dest -Recurse
-          Copy-Item -Path "windows/flutter/ephemeral/windows-x64-release/data" -Destination $dest -Recurse -ErrorAction SilentlyContinue
-          Copy-Item -Path "windows/flutter/ephemeral/windows-x64-release/flutter_windows.dll" -Destination $dest -ErrorAction SilentlyContinue
+          Get-Process | Where-Object { $_.Name -match "flutter|dart|cmake|msbuild" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force build -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force windows\flutter\ephemeral -ErrorAction SilentlyContinue
+
+      # 再用非常标准的指令去编译，这次底层不会有任何旧文件残留
+      - name: Build Windows
+        working-directory: app
+        run: flutter build windows --release
 
       - name: Upload Release
         uses: actions/upload-artifact@v4
