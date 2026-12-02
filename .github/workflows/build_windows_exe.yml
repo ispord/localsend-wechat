@@ -24,17 +24,51 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      - name: Clean
+      # 纯手工编译，绝对不碰 INSTALL
+      - name: Clean and Manual Build
         working-directory: app
-        run: flutter clean
+        shell: pwsh
+        run: |
+          flutter clean
+          # 生成 CMake 配置
+          cmake -B build/windows -S windows -DCMAKE_BUILD_TYPE=Release
+          # 只编译 runner，绝对不执行那个会报错的 install
+          cmake --build build/windows --config Release --target runner
 
-      - name: Build Windows
+      # 把生成出来的文件全捞出来，拼成绿色包
+      - name: Assemble Final App
         working-directory: app
-        run: flutter build windows --release
+        shell: pwsh
+        run: |
+          $dest = "FinalApp"
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          
+          # 1. 找 EXE
+          $exePath = Get-ChildItem -Path "build" -Filter "localsend_app.exe" -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exePath) {
+            Write-Error "EXE not found!"
+            exit 1
+          }
+          Copy-Item $exePath $dest
+          
+          # 2. 找 DLL
+          $dlls = Get-ChildItem -Path "build" -Filter "*.dll" -Recurse | Select-Object -ExpandProperty FullName -Unique
+          foreach ($dll in $dlls) {
+            Copy-Item $dll $dest -ErrorAction SilentlyContinue
+          }
+          
+          # 3. 找 data
+          $dataDir = Get-ChildItem -Path "build" -Filter "data" -Directory -Recurse | Select-Object -First 1 -ExpandProperty FullName
+          if ($dataDir) {
+            Copy-Item $dataDir $dest -Recurse -Force
+          }
+          
+          Write-Host "Final assembled files:"
+          Get-ChildItem $dest -Recurse | Select-Object Name, Length
 
-      - name: Upload Release
+      - name: Upload Final App
         uses: actions/upload-artifact@v4
         with:
           name: LSchat-windows-release
-          path: app\build\windows\x64\runner\Release\
+          path: app\FinalApp\
           if-no-files-found: error
