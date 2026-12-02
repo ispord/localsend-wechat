@@ -146,8 +146,6 @@ class ChatNotifier extends Notifier<ChatState> {
                   await fileSink!.flush();
                   await fileSink!.close();
                   
-                  // 【强制落盘】：防止文件句柄占用
-                  // 【强制落盘】：防止文件句柄占用
                   final fileToCheck = receivingFile;
                   if (fileToCheck != null && await fileToCheck.exists()) {
                     final raf = await fileToCheck.open(mode: FileMode.append);
@@ -157,6 +155,7 @@ class ChatNotifier extends Notifier<ChatState> {
                   fileSink = null;
                   receivingFile = null;
                   
+                  // 【终极修复】：直接通过强刷 UI 的状态，把进度拉到 1.0
                   _updateLatestProgress(1.0);
                   client.destroy();
                 }
@@ -183,9 +182,11 @@ class ChatNotifier extends Notifier<ChatState> {
   }
 
   void _updateLatestProgress(double progress) {
+    // 找到最近的一条没传完的文件，把进度改成 1.0
     final index = state.messages.lastIndexWhere((m) => m.isFile && m.progress < 1.0);
     if (index != -1) {
       state.messages[index].progress = progress;
+      // 整个 State 重新赋值，强制 UI 重建
       state = ChatState(messages: [...state.messages]);
     }
   }
