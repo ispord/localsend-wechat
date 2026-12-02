@@ -176,7 +176,7 @@ class ChatNotifier extends Notifier<ChatState> {
   void _updateLatestProgress(double progress) {
     final index = state.messages.lastIndexWhere((m) => m.isFile && m.progress < 1.0);
     if (index != -1) {
-      state.messages[index].progress = progress;
+      state.messages[index].progress = 1.0;
       state = ChatState(messages: [...state.messages]);
     }
   }
