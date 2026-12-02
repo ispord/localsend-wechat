@@ -146,7 +146,7 @@ class ChatNotifier extends Notifier<ChatState> {
                   await fileSink!.flush();
                   await fileSink!.close();
                   
-                  // 【终极修复】：强制系统同步文件到硬盘，确保彻底释放占用
+                  // 【强制落盘】：防止文件句柄占用
                   if (receivingFile != null && await receivingFile.exists()) {
                     final raf = await receivingFile.open(mode: FileMode.append);
                     await raf.close();
@@ -154,15 +154,6 @@ class ChatNotifier extends Notifier<ChatState> {
                   
                   fileSink = null;
                   receivingFile = null;
-                  
-                  final index = state.messages.lastIndexWhere((m) => m.isFile && m.progress < 1.0);
-                  if (index != -1) {
-                    state.messages[index].progress = 1.0;
-                    state = ChatState(messages: [...state.messages]);
-                  }
-                  
-                  client.destroy();
-                }
                   
                   _updateLatestProgress(1.0);
                   client.destroy();
@@ -192,7 +183,7 @@ class ChatNotifier extends Notifier<ChatState> {
   void _updateLatestProgress(double progress) {
     final index = state.messages.lastIndexWhere((m) => m.isFile && m.progress < 1.0);
     if (index != -1) {
-      state.messages[index].progress = 1.0;
+      state.messages[index].progress = progress;
       state = ChatState(messages: [...state.messages]);
     }
   }
